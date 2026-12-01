@@ -20,7 +20,7 @@ Python 3.10 or newer; the only dependency is [`httpx`](https://www.python-httpx.
 
 ## Quick start
 
-Start a local server first; the [Quick start](../../README.md#quick-start) runs one with mock models, no keys and
+Start a local server first; the [Quick start](https://github.com/Memquira/memquira/blob/main/README.md#quick-start) runs one with mock models, no keys and
 no cost.
 
 ```python
@@ -41,7 +41,7 @@ with Memquira("http://127.0.0.1:8080", api_key="memcore_dev_key", org_id="demo")
 
 `memcore_dev_key` is the fixed key of the local development stack, which uses `dev` authentication. Never use it
 anywhere else. With database authentication, create an application key with only the scopes it needs, as described
-in [Getting started](../../docs/getting-started.md#use-a-real-model).
+in [Getting started](https://github.com/Memquira/memquira/blob/main/docs/getting-started.md#use-a-real-model).
 
 `base_url`, `api_key` and `org_id` can also come from `MEMQUIRA_URL`, `MEMQUIRA_API_KEY` and `MEMQUIRA_ORG_ID`:
 
@@ -74,7 +74,7 @@ async with AsyncMemquira() as client:
 
 Results are typed dataclasses (`AddResult`, `SearchHit`, `MemoryContext`, `MemoryPage`, ...). Each keeps the
 server's full JSON in `raw`, so fields added by newer servers are still available. The
-[API reference](../../docs/api-reference.md) describes every field.
+[API reference](https://github.com/Memquira/memquira/blob/main/docs/api-reference.md) describes every field.
 
 `add` runs the server's language model to extract memories, so it takes seconds, not milliseconds. In a chat
 application, store the finished turn after replying, not before.
@@ -134,8 +134,8 @@ memories, so:
 - Give an agent's key only `MemoryRead` and `MemoryWrite`. Add `MemoryDelete` only if the agent may delete
   memories. Never give it `UserDelete` or admin scopes, and do not expose `forget_user` as a tool.
 
-For Claude Code, Cursor and other MCP clients there is a ready-made MCP server built on this client:
-[integrations/mcp-python](../../integrations/mcp-python/README.md).
+For Claude Code and other MCP clients there is a ready-made MCP server built on this client:
+[integrations/mcp-python](https://github.com/Memquira/memquira/blob/main/integrations/mcp-python/README.md).
 
 ## Development
 

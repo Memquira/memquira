@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "memquira-mcp"
 dynamic = ["version"]
-description = "Memquira long-term memory tools for MCP clients such as Claude Code and Cursor"
+description = "Memquira long-term memory tools for Claude Code and other MCP clients"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
