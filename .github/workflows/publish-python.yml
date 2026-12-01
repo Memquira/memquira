@@ -1,0 +1,144 @@
+# Publishes the Python packages to PyPI with trusted publishing (OpenID Connect; no stored API token).
+#
+#   python-vX.Y.Z  ->  memquira      (clients/python)
+#   mcp-vX.Y.Z     ->  memquira-mcp  (integrations/mcp-python)
+#
+# The tag must match the package's _version.py. The build is reproducible (SOURCE_DATE_EPOCH = the tagged commit's
+# time), so the uploaded files can be rebuilt and compared locally. Publishing waits for approval on the `pypi`
+# environment (required reviewer). PyPI files cannot be replaced: after a bad upload, yank and release a new version.
+#
+# TestPyPI dry run: Actions -> Publish Python packages -> Run workflow, choose the package (memquira first, then
+# memquira-mcp). It builds the selected ref the same way and uploads to test.pypi.org from the `testpypi` environment
+# (its own trusted publisher); it never uploads to PyPI. Tag pushes never upload to TestPyPI.
+#
+# Runs in the public repository only: the PyPI trusted publishers name Memquira/memquira, and this file also exists
+# in the private repository, where it must not run.
+name: Publish Python packages
+
+on:
+  push:
+    tags: ["python-v*", "mcp-v*"]
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Package to upload to TestPyPI (memquira first: memquira-mcp depends on it)"
+        required: true
+        type: choice
+        options: [memquira, memquira-mcp]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-python-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and check
+    if: github.repository == 'Memquira/memquira'
+    runs-on: ubuntu-24.04
+    outputs:
+      environment-url: ${{ steps.pkg.outputs.url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: Select the package from the tag (or, for a TestPyPI run, the input)
+        id: pkg
+        env:
+          DISPATCH_PACKAGE: ${{ inputs.package }}
+        run: |
+          index=pypi.org
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            index=test.pypi.org
+            case "$DISPATCH_PACKAGE" in
+              memquira)     dir=clients/python;          module=memquira ;;
+              memquira-mcp) dir=integrations/mcp-python; module=memquira_mcp ;;
+              *) echo "unexpected package $DISPATCH_PACKAGE"; exit 1 ;;
+            esac
+            ver=$(python -c "import re,sys; print(re.search(r'__version__ = \"([^\"]+)\"', open(sys.argv[1]).read()).group(1))" "$dir/src/$module/_version.py")
+            GITHUB_REF_NAME="$( [ "$module" = memquira ] && echo python || echo mcp )-v$ver"
+          fi
+          case "$GITHUB_REF_NAME" in
+            python-v*) dir=clients/python;          module=memquira;     project=memquira;     ver="${GITHUB_REF_NAME#python-v}" ;;
+            mcp-v*)    dir=integrations/mcp-python; module=memquira_mcp; project=memquira-mcp; ver="${GITHUB_REF_NAME#mcp-v}" ;;
+            *) echo "unexpected tag $GITHUB_REF_NAME"; exit 1 ;;
+          esac
+          code_ver=$(python -c "import re,sys; print(re.search(r'__version__ = \"([^\"]+)\"', open(sys.argv[1]).read()).group(1))" "$dir/src/$module/_version.py")
+          if [ "$code_ver" != "$ver" ]; then
+            echo "tag version $ver does not match $dir/src/$module/_version.py ($code_ver)"; exit 1
+          fi
+          { echo "dir=$dir"; echo "url=https://$index/project/$project/$ver/"; } >> "$GITHUB_OUTPUT"
+      - name: Build (reproducible)
+        env:
+          PKG_DIR: ${{ steps.pkg.outputs.dir }}
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python -m pip install "build==1.*" "twine==7.*"
+          python -m build --outdir dist "$PKG_DIR"
+      - name: Check
+        run: |
+          python -m twine check --strict dist/*   # twine 7, as bundled by the publish action (reads Metadata-Version 2.5)
+          # No Windows line endings in the packaged sources.
+          python - <<'EOF'
+          import glob, sys, tarfile, zipfile
+          bad = []
+          for whl in glob.glob("dist/*.whl"):
+              with zipfile.ZipFile(whl) as z:
+                  bad += [f"{whl}:{n}" for n in z.namelist() if n.endswith(".py") and b"\r\n" in z.read(n)]
+          for sd in glob.glob("dist/*.tar.gz"):
+              with tarfile.open(sd) as t:
+                  for m in t.getmembers():
+                      if m.isfile() and m.name.endswith(".py") and b"\r\n" in t.extractfile(m).read():
+                          bad.append(f"{sd}:{m.name}")
+          if bad:
+              sys.exit("CRLF in: " + ", ".join(bad))
+          EOF
+          sha256sum dist/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist/
+          retention-days: 30
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    if: github.repository == 'Memquira/memquira' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    environment:
+      # Required reviewer: the owner. Restrict the environment to the python-v* and mcp-v* tags.
+      name: pypi
+      url: ${{ needs.build.outputs.environment-url }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  publish-testpypi:
+    name: Publish to TestPyPI
+    needs: build
+    if: github.repository == 'Memquira/memquira' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    environment:
+      # Own trusted publisher on test.pypi.org (workflow publish-python.yml, environment testpypi).
+      name: testpypi
+      url: ${{ needs.build.outputs.environment-url }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
