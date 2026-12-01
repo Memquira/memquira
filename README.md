@@ -2,9 +2,13 @@
 
 **Powerful AI memory. Lightweight by design.**
 
-Memquira is an open-source, Rust-native memory engine for AI agents. It turns conversations into durable, per-user
-memories and returns the relevant ones when your agent needs them, as search results or as a prompt-ready context
-block. It runs as one small binary next to PostgreSQL and Qdrant.
+[Website](https://memquira.com) · [Hosted preview](https://app.memquira.com) ·
+[Documentation](https://app.memquira.com/docs/) · [Performance report](perf/reports/REPORT_v0.3.2.md)
+
+Memquira is an open-source AI memory engine, written in Rust, that gives LLMs and AI agents persistent memory. It
+turns conversations into durable, per-user memories and returns the relevant ones when your agent needs them, as
+search results or as a prompt-ready context block. You run it yourself as one small binary next to PostgreSQL and
+Qdrant.
 
 > **Status: 0.3.2, early release.** APIs, configuration and storage formats may change before 1.0. The project
 > has not been audited by a third party. Do not store regulated or highly sensitive data in it yet.
@@ -19,40 +23,40 @@ block. It runs as one small binary next to PostgreSQL and Qdrant.
   embedding call ([Performance](#performance)).
 - **Lightweight infrastructure:** the engine, PostgreSQL and Qdrant, and nothing else to operate. In the same
   benchmark, all three together used at most 469 MiB, excluding page cache.
-- **Self-hosted or hosted:** run it with Docker Compose on your own infrastructure with any OpenAI-compatible model
-  provider, or try the free hosted developer preview at [app.memquira.com](https://app.memquira.com).
+- **Self-hosted engine:** run the engine with Docker Compose on your own infrastructure, with any
+  OpenAI-compatible model provider. Your applications call its REST API, Python client or MCP server.
+- **Hosted dashboard preview:** to try Memquira without installing anything, sign up for the free developer
+  preview at [app.memquira.com](https://app.memquira.com). It is a web dashboard where you add messages and see,
+  search and delete the memories extracted from them. It does not offer API access for your own applications yet;
+  for that, self-host the engine.
 - **MCP, Python and REST:** an MCP server for Claude Code and other MCP clients, a typed Python client, and a REST
   API with an OpenAPI spec.
 
 ## Performance
 
-We measured Memquira 0.3.2 with PostgreSQL and Qdrant on one physical CPU core and a shared 4 GiB memory cap, with
-synthetic data and a local mock in place of the model provider.
+Memquira 0.3.2, PostgreSQL and Qdrant together on one physical CPU core and a 4 GiB memory cap, with synthetic
+data and a local mock in place of the model provider:
 
-| Figure | Result |
+| Measure | Result |
 |---|---|
-| Context retrieval, 10,000 memories, 1 client | p95 19.1 ms |
-| Search, 1,000 memories, 1 client | median 5.8 ms |
-| Engine memory | 11 MiB idle, at most 99 MiB under load |
-| Engine + PostgreSQL + Qdrant | at most 469 MiB excluding page cache; their cgroup peak including page cache was 1,504 MiB of the 4 GiB cap |
-| Sustained context load, 16 clients, 10 minutes | 46,078 requests, 0 errors, 76.8 req/s, p99 274 ms |
-| Restart to ready, about 25,500 memories stored | 0.75–0.81 s |
-| First start to ready, empty databases with migrations | 1.29 s |
-| Native binary / container image | 50 MB / 163 MB |
+| Context retrieval, 10,000 memories | 19.1 ms at p95 |
+| Search, 1,000 memories | 5.8 ms median |
+| Sustained context load, 16 clients, 10 minutes | 76.8 requests/s, 0 errors |
+| Memory, engine + PostgreSQL + Qdrant | at most 469 MiB, excluding page cache |
+| Restart to ready, about 25,500 memories stored | under 1 s |
 
-**These figures exclude model latency.** With a real provider, every write waits for extraction and embedding,
-and every query waits for one embedding call.
+**Model latency is not included.** With a real provider, every write waits for extraction and embedding, and every
+query waits for one embedding call. These are the results of one run, not hardware requirements or a comparison
+with other systems.
 
-They are the conditions of one run, not hardware requirements, and they make no comparison with other systems.
-
-The [report](perf/reports/REPORT_v0.3.2.md) has the method, every result, the limitations and how to reproduce the
-run. The [kit](perf/) holds the raw data and a script that recomputes every figure.
+The [report](perf/reports/REPORT_v0.3.2.md) has the method, every result and the limitations. The [kit](perf/)
+holds the raw data and a script that recomputes every figure.
 
 ## Integrations
 
 | Integration | Status | Install |
 |---|---|---|
-| REST API | Stable within 0.x | [API reference](docs/api-reference.md), `GET /openapi.json`, Swagger UI at `/docs` |
+| REST API | Available | [API reference](docs/api-reference.md), `GET /openapi.json`, Swagger UI at `/docs` |
 | Python client (`memquira`) | Preview; not on PyPI yet | `pip install ./clients/python` ([README](clients/python/)) |
 | MCP server (`memquira-mcp`) | Preview; not on PyPI yet | From a checkout ([README](integrations/mcp-python/)) |
 
@@ -61,8 +65,9 @@ MCP client support is listed below.
 | MCP client | Status |
 |---|---|
 | Claude Code | Verified in real sessions |
-| Codex | Tested automatically with Codex's own MCP client |
-| Cursor and other stdio clients | Protocol tested with the official MCP client |
+| Codex | Client-level: automated tests connect Codex's own MCP client to the server and call its tools. Model-driven use (Codex choosing the tools in a session) has not been tested |
+| Cursor | Not directly verified. Setup instructions are provided; Cursor's own client has not been tested |
+| Other stdio clients | Not directly verified. The protocol is tested with the official MCP client |
 
 ## Core capabilities
 
@@ -171,7 +176,7 @@ For Python there is a typed client with sync and async versions and safe retries
 [clients/python](clients/python/) (`pip install ./clients/python`; not on PyPI yet). Minimal example clients in
 Node.js and curl are in [examples/](examples/).
 
-To give an AI coding assistant such as Claude Code or Cursor a long-term memory, use the MCP server in
+To give an AI coding assistant such as Claude Code a long-term memory, use the MCP server in
 [integrations/mcp-python](integrations/mcp-python/) (`memquira-mcp`, preview; not on PyPI yet). It runs locally over
 stdio, acts for one configured user, and offers five tools: remember, search, get context, list and delete one
 memory.
@@ -214,7 +219,7 @@ TLS-terminating reverse proxy in front of it. Deployment, backups, upgrades and 
 | [Configuration](docs/configuration.md) | Environment variables and defaults |
 | [API reference](docs/api-reference.md) | Endpoints, authentication, examples, errors |
 | [Python client](clients/python/README.md) | Typed sync and async client, retries, use in agents |
-| [MCP server](integrations/mcp-python/README.md) | Memquira memory for Claude Code, Cursor and other MCP clients |
+| [MCP server](integrations/mcp-python/README.md) | Memquira memory for Claude Code and other MCP clients |
 | [Providers](docs/providers.md) | OpenAI, compatible servers, local models, quality tiers |
 | [Deployment](docs/deployment.md) | Production Compose stack, keys, reverse proxy, sizing |
 | [Operations](docs/operations.md) | Backups, export and import, migrations, maintenance, metrics |

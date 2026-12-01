@@ -146,8 +146,8 @@ export function handleSummary(data) {
     offered_rps: seconds ? (ok + err) / seconds : 0,
     admitted_rps: seconds ? ok / seconds : 0,
     throughput_rps: seconds ? (ok + err) / seconds : 0,
-    // Request path: whether the request waits on the provider mock (cold query, ingest) or not (warm query, list, delete).
-    // search and context embed the query on every request unless MEMQUIRA_QUERY_EMBEDDING_CACHE_CAPACITY > 0
+    // Request path: ingest calls the provider mock for extraction and embeddings; search and context (warm and cold
+    // pools alike) embed the query on every request unless MEMQUIRA_QUERY_EMBEDDING_CACHE_CAPACITY > 0
     // (default 0 = off, as in the production template); list and delete never call the provider.
     path: OP === "ingest" ? "engine + stores + mock (extraction, embeddings)"
       : (OP === "search" || OP === "context") ? "engine + stores + one mock query embedding"

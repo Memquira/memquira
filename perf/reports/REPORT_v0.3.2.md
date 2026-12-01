@@ -1,6 +1,6 @@
 # Memquira 0.3.2 engine performance
 
-**Synthetic workload · mock model provider · one run on 2026-11-28 · draft for review, not published**
+**Synthetic workload · mock model provider · one run on 2026-11-28**
 
 This report measures the open-source Memquira engine, version 0.3.2, together with the two stores it runs on
 (PostgreSQL and Qdrant). It does **not** measure:
@@ -262,6 +262,11 @@ Qdrant preallocates sparse files, so its apparent size overstates disk use; the 
 - The engine's `/metrics` counters reset on restart, so only the last minute's counters were kept.
 
 ## Reproduce
+
+> **Warning: run this kit only in an isolated environment.** `run.sh` deletes the Docker volumes of the Compose
+> project `memquira-perf` (`docker compose down -v`) when it starts, and the kit's cleanup command does the same.
+> With `STACK_MEM_LIMIT` it also creates a systemd slice with sudo. Use a dedicated, disposable machine or VM, not a
+> host that runs a Memquira deployment, other databases or other workloads.
 
 The kit is in `perf/`:
 - a data generator;

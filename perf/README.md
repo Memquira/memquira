@@ -1,5 +1,10 @@
 # Engine performance benchmark
 
+> **Warning: run this kit only in an isolated environment.** `run.sh` deletes the Docker volumes of the Compose
+> project `memquira-perf` (`docker compose down -v`) when it starts, and the cleanup command below does the same.
+> With `STACK_MEM_LIMIT` it also creates a systemd slice with sudo. Use a dedicated, disposable machine or VM, not a
+> host that runs a Memquira deployment, other databases or other workloads.
+
 Measures the Memquira engine with its databases (PostgreSQL and Qdrant) on synthetic data. A deterministic mock
 answers instead of the model provider. Everything here is original: the data generator, the mock and the scripts. No
 third-party dataset is used.
@@ -9,8 +14,9 @@ third-party dataset is used.
 - PostgreSQL and Qdrant;
 - the local hop to the mock provider, and the mock's own service time (reported separately in `mock_stats.json`).
 
-It does **not** include language-model or embedding-model latency. With a real provider, writes and cold-cache queries
-also wait for the model, which usually dominates end-to-end time.
+It does **not** include language-model or embedding-model latency. With a real provider, every write also waits for
+extraction and embedding, and every search and context request waits for one query embedding: the engine's
+query-embedding cache is off by default and in the production template. Model time usually dominates end-to-end time.
 
 ## Files
 
@@ -58,7 +64,8 @@ also wait for the model, which usually dominates end-to-end time.
 - **Startup:**
   - first start on empty databases (including migrations);
   - five restarts with the data loaded, timed from the start command to the first `200` from `/health/ready`;
-  - then one cold-cache context step right after the last restart.
+  - then one context step with unique query text (the `cold` pool, no warm-up) right after the last restart. Only the
+    engine restarts; PostgreSQL and Qdrant keep running. As in every other step, each query is embedded.
 
 ## Metrics
 
