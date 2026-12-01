@@ -1,0 +1,1 @@
+{"embeddings": {"count": 423300, "total_ms": 366828.2, "mean_ms": 0.867}, "extraction": {"count": 27000, "total_ms": 5762.0, "mean_ms": 0.213}, "classification": {"count": 27000, "total_ms": 3771.2, "mean_ms": 0.14}}

@@ -8,7 +8,7 @@ It is the configuration the project tests; other orchestrators can run the same 
 | Resource | Recommendation |
 |---|---|
 | OS | Linux (x86-64) with Docker Engine and Compose v2 |
-| CPU / memory | 2 vCPU and 4 GB RAM for a small deployment. Each service has a memory limit (`MEMQUIRA_*_MEM_LIMIT`, 1 GB by default); on a 4 GB host lower them to about 768 MB each and add swap |
+| CPU / memory | Size for your own load. For reference, the 0.3.2 benchmark ([report](../perf/reports/REPORT_v0.3.2.md)) ran the engine, PostgreSQL and Qdrant on one physical core (two hyperthreads of an Intel Xeon Platinum 8488C) with a combined 4 GiB memory cap: a test condition, not a minimum. Each service has a memory limit (`MEMQUIRA_*_MEM_LIMIT`, 1 GB by default); on a host with 4 GB of RAM, lower them to about 768 MB each and add swap |
 | Disk | 20–30 GB: images, logs (capped at 50 MB per service) and data volumes |
 | Network | No inbound port except your reverse proxy; outbound HTTPS to the model provider |
 

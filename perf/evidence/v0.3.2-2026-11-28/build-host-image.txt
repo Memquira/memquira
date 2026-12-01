@@ -1,0 +1,7 @@
+# Build-host record, captured 2026-11-28T12:30:57Z on the image build host (classic Docker image store). Not part of the benchmark run.
+image memquira-api:0.3.2
+id sha256:3f730c6be955d90c244a02465708252d07554be4530c4eb5b73e0f8596fe208e
+size_bytes 163024123
+created 2026-11-28T07:32:03.182301322Z
+version_label 0.3.2
+revision_label 8c28846

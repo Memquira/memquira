@@ -1,0 +1,142 @@
+date: 2026-11-28T10:10:14.805Z
+Linux <host> 7.0.0-1018-aws #19~24.04.1-Ubuntu SMP PREEMPT Thu Nov 12 17:17:32 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           46 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  4
+On-line CPU(s) list:                     0-3
+Vendor ID:                               GenuineIntel
+Model name:                              Intel(R) Xeon(R) Platinum 8488C
+CPU family:                              6
+Model:                                   143
+Thread(s) per core:                      2
+Core(s) per socket:                      2
+Socket(s):                               1
+Stepping:                                8
+BogoMIPS:                                4800.00
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc arch_perfmon rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq monitor ssse3 fma cx16 pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb stibp ibrs_enhanced fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 wbnoinvd ida arat avx512vbmi umip pku ospke waitpkg avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg tme avx512_vpopcntdq rdpid cldemote movdiri movdir64b md_clear serialize amx_bf16 avx512_fp16 amx_tile amx_int8 flush_l1d arch_capabilities
+Hypervisor vendor:                       KVM
+Virtualization type:                     full
+L1d cache:                               96 KiB (2 instances)
+L1i cache:                               64 KiB (2 instances)
+L2 cache:                                4 MiB (2 instances)
+L3 cache:                                105 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-3
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI BHI_DIS_S
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Not affected
+-- CPU topology (lscpu -e)
+CPU CORE SOCKET NODE ONLINE
+  0    0      0    0    yes
+  1    1      0    0    yes
+  2    0      0    0    yes
+  3    1      0    0    yes
+-- thread siblings
+0,2
+1,3
+-- memory
+               total        used        free      shared  buff/cache   available
+Mem:      8153223168   696090624  4966453248     3104768  2811285504  7457132544
+Swap:              0           0           0
+MemTotal:        7962132 kB
+SwapTotal:             0 kB
+-- affinity: STACK_CPUS=0,2 TOOLS_CPUS=1,3 STACK_MEM_LIMIT=4G
+-- this shell's CPU affinity: 1,3
+-- k6 command: docker run --rm -i --network host --cpuset-cpus 1,3 -u 1000:1000 -v /home/ubuntu/perf:/perf -w /perf grafana/k6:1.1.0
+docker 29.1.3
+k6 v1.1.0 (commit/0e3fb953be-dirty, go1.24.4, linux/amd64)
+image memquira-api:0.3.2 sha256:6dc238593a69b20f9867f14850b3517af0c48124ee7dcd54c9e900df99e90a6f 166596473 bytes
+image postgres:16.14 sha256:081f1bc7bd5e143dbb6e487b710bbc27712cdcfaced4c071b8e47349aa1b4171 160197799 bytes
+
+image qdrant/qdrant:v1.18.0 (pulled at start)
+image python:3.13-slim sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 43074467 bytes
+binary /usr/local/bin/memquira-api 50092472 bytes
+binary /usr/local/bin/memquira-maintenance 21269496 bytes
+engine.env:
+MEMQUIRA_ENV=production
+MEMQUIRA_HOST=0.0.0.0
+MEMQUIRA_PORT=8080
+MEMQUIRA_LOG_FORMAT=json
+MEMQUIRA_LOG_LEVEL=warn
+MEMQUIRA_STORAGE_MODE=production
+MEMQUIRA_FACT_BACKEND=postgres
+MEMQUIRA_EVENT_BACKEND=postgres
+MEMQUIRA_VECTOR_BACKEND=qdrant
+MEMQUIRA_QDRANT_COLLECTION=memcore_vectors
+MEMQUIRA_QDRANT_EPISODE_COLLECTION=memcore_vectors_episodes
+MEMQUIRA_DATABASE_MIGRATIONS_ENABLED=true
+MEMQUIRA_DATABASE_MIGRATION_MODE=auto
+MEMQUIRA_DATABASE_REQUIRE_CLEAN_MIGRATIONS=true
+MEMQUIRA_AUTH_ENABLED=true
+MEMQUIRA_AUTH_MODE=dev
+MEMQUIRA_LLM_PROVIDER=openai
+MEMQUIRA_LLM_MODEL=mock-chat
+MEMQUIRA_LLM_JSON_MODE=json_object
+MEMQUIRA_EMBEDDING_PROVIDER=openai
+MEMQUIRA_EMBEDDING_MODEL=mock-embedding
+MEMQUIRA_EMBEDDING_DIMENSIONS=1536
+MEMQUIRA_ALLOW_MOCK=false
+MEMQUIRA_REAL_PROVIDER_CALLS_ENABLED=true
+MEMQUIRA_PROVIDER_TEST_MODE=production
+MEMQUIRA_PROVIDER_PROBE=false
+MEMQUIRA_LLM_STARTUP_PROBE=false
+MEMQUIRA_PROVIDER_TIMEOUT_SECONDS=90
+MEMQUIRA_PROVIDER_MAX_RETRIES=2
+MEMQUIRA_PROVIDER_CIRCUIT_BREAKER_ENABLED=true
+MEMQUIRA_PROVIDER_MAX_CALLS_PER_RUN=10000000
+MEMQUIRA_PROVIDER_MAX_INPUT_CHARS=7000
+MEMQUIRA_PROVIDER_CHAT_MAX_CONCURRENCY=8
+MEMQUIRA_PROVIDER_EMBEDDING_MAX_CONCURRENCY=16
+MEMQUIRA_REQUIRE_QUALITY_TIER=compatible-unvalidated
+MEMQUIRA_EPISODES_ENABLED=true
+MEMQUIRA_SEARCH_MAX_LIMIT=100
+MEMQUIRA_SEARCH_STRATEGY=hybrid
+MEMQUIRA_QDRANT_SEARCH_HNSW_EF=256
+MEMQUIRA_CONTEXT_DEFAULT_PACKING=prefix
+MEMQUIRA_STRUCTURED_EXTRACTION_ENABLED=true
+MEMQUIRA_STRUCTURED_EXTRACTION_POLICY=retentive
+MEMQUIRA_CONSOLIDATION_MODE=legacy
+MEMQUIRA_RATE_LIMIT_ENABLED=false
+MEMQUIRA_QUOTAS_ENABLED=false
+MEMQUIRA_ADMISSION_CONTROL=on
+MEMQUIRA_ADMISSION_READ_MAX_IN_FLIGHT=16
+MEMQUIRA_ADMISSION_WRITE_MAX_IN_FLIGHT=4
+MEMQUIRA_MAX_REQUEST_BODY_BYTES=1048576
+MEMQUIRA_PROVIDER_USAGE_PERSISTENCE_ENABLED=true
+MEMQUIRA_SECURITY_HEADERS_ENABLED=true
+MEMQUIRA_CORS_ENABLED=false
+MEMQUIRA_ENABLE_PII_REDACTION=true
+MEMQUIRA_CONTEXT_CACHE_BACKEND=disabled
+MEMQUIRA_METRICS_ENABLED=true
+MEMQUIRA_METRICS_REQUIRE_AUTH=true
+MEMQUIRA_PROVIDER_ALLOW_INSECURE_HTTP=true
+/memquira-perf-memquira-1 cpuset=0,2 mem=1073741824 cgroup_parent=memquira-perf.slice
+/memquira-perf-mock-1 cpuset=1,3 mem=0 cgroup_parent=
+/memquira-perf-postgres-1 cpuset=0,2 mem=1073741824 cgroup_parent=memquira-perf.slice
+/memquira-perf-qdrant-1 cpuset=0,2 mem=1073741824 cgroup_parent=memquira-perf.slice
+slice memory.max= cpuset=
+-- vector collections (size, distance, HNSW)
+memcore_vectors vectors={"size":1536,"distance":"Cosine"} hnsw={"m":16,"ef_construct":100,"full_scan_threshold":10000,"max_indexing_threads":0,"on_disk":false}
+memcore_vectors_episodes vectors={"size":1536,"distance":"Cosine"} hnsw={"m":16,"ef_construct":100,"full_scan_threshold":10000,"max_indexing_threads":0,"on_disk":false}
+-- engine readiness
+{"status":"ready","draining":false,"checks":{"database":{"connected":true,"migrations_clean":true,"applied_migrations":17,"pending_migrations":0,"warning_count":0},"vector_store":{"backend":"qdrant","reachable":true},"providers":{"ready":true,"mode":"real","llm_provider":"openai","embedding_provider":"openai"},"ingest_recovery":{"state":"idle","pending":0,"rolling_back":0,"oldest_age_seconds":null,"max_attempts":0}},"quality":{"tier":"compatible-unvalidated","configured_tier":"compatible-unvalidated","reference_mismatches":["llm_model","embedding_model"],"evidence":"none: works with this confi
+slice memory.peak= memory.events: 
+engine warn+error log lines: 0

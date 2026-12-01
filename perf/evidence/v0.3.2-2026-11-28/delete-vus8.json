@@ -1,0 +1,35 @@
+{
+ "op": "delete",
+ "dataset": "del",
+ "pool": null,
+ "vus": 8,
+ "duration_s": 2.372352717,
+ "warmup_ms": 0,
+ "requests": 1000,
+ "ok": 1000,
+ "errors": 0,
+ "error_rate": 0,
+ "offered_rps": 421.5224797030045,
+ "admitted_rps": 421.5224797030045,
+ "throughput_rps": 421.5224797030045,
+ "path": "engine + stores (no provider call)",
+ "errors_by_status": {},
+ "latency_ms": {
+   "mean": 18.369282043000005,
+   "p50": 17.420158,
+   "p95": 24.56957355,
+   "p99": 27.54262355,
+   "min": 9.817499,
+   "max": 32.950505,
+   "count": 1000
+  },
+ "ok_latency_ms": {
+   "mean": 18.369282043000005,
+   "p50": 17.420158,
+   "p95": 24.56957355,
+   "p99": 27.54262355,
+   "min": 9.817499,
+   "max": 32.950505,
+   "count": 1000
+  }
+}

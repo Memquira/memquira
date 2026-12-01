@@ -1,0 +1,35 @@
+{
+ "op": "context",
+ "dataset": "s10k",
+ "pool": "warm",
+ "vus": 16,
+ "duration_s": 600,
+ "warmup_ms": 10000,
+ "requests": 46078,
+ "ok": 46078,
+ "errors": 0,
+ "error_rate": 0,
+ "offered_rps": 76.79666666666667,
+ "admitted_rps": 76.79666666666667,
+ "throughput_rps": 76.79666666666667,
+ "path": "engine + stores (no provider call)",
+ "errors_by_status": {},
+ "latency_ms": {
+   "mean": 208.17431655738096,
+   "p50": 205.4382605,
+   "p95": 249.96293115000003,
+   "p99": 273.9067208,
+   "min": 94.59926,
+   "max": 394.836624,
+   "count": 46078
+  },
+ "ok_latency_ms": {
+   "mean": 208.17431655738096,
+   "p50": 205.4382605,
+   "p95": 249.96293115000003,
+   "p99": 273.9067208,
+   "min": 94.59926,
+   "max": 394.836624,
+   "count": 46078
+  }
+}

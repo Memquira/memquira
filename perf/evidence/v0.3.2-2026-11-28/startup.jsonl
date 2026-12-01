@@ -1,0 +1,6 @@
+{"at":"2026-11-28T10:10:18.707Z","label":"first start, empty databases (migrations)","ready_ms":1290}
+{"at":"2026-11-28T11:11:34.642Z","label":"restart 1 with data","ready_ms":753}
+{"at":"2026-11-28T11:11:35.593Z","label":"restart 2 with data","ready_ms":750}
+{"at":"2026-11-28T11:11:36.553Z","label":"restart 3 with data","ready_ms":759}
+{"at":"2026-11-28T11:11:37.504Z","label":"restart 4 with data","ready_ms":760}
+{"at":"2026-11-28T11:11:38.455Z","label":"restart 5 with data","ready_ms":812}

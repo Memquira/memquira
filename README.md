@@ -1,28 +1,68 @@
 # Memquira
 
-**A lightweight, self-hosted memory engine for AI agents, written in Rust.**
+**Powerful AI memory. Lightweight by design.**
 
-Memquira turns conversations into durable, per-user memories and returns the relevant ones when your agent
-needs them, as search results or as a prompt-ready context block. Your application sends the messages it
-already has; Memquira extracts facts with an LLM, stores them with their embeddings, keeps them current as new
-information arrives (updates, contradictions, deletions), and retrieves them across sessions.
-
-It runs as one Rust binary next to PostgreSQL and Qdrant (or SQLite for local development), talks to any
-OpenAI-compatible LLM and embedding endpoint, and enforces tenant isolation on the server.
+Memquira is an open-source, Rust-native memory engine for AI agents. It turns conversations into durable, per-user
+memories and returns the relevant ones when your agent needs them, as search results or as a prompt-ready context
+block. It runs as one small binary next to PostgreSQL and Qdrant.
 
 > **Status: 0.3.2, early release.** APIs, configuration and storage formats may change before 1.0. The project
 > has not been audited by a third party. Do not store regulated or highly sensitive data in it yet.
 
-## Why Memquira
+- **Persistent semantic memory:**
+  - an LLM extracts durable facts from the messages your app already has;
+  - those facts stay current as users update, contradict or delete them;
+  - your agent recalls them by meaning across sessions.
+- **Open source, Rust-native:** one native binary under the Apache 2.0 license.
+- **Low-latency retrieval:** in our benchmark, context retrieval over 10,000 memories took 19.1 ms at p95 and search
+  over 1,000 memories took 5.8 ms at the median. Both figures cover engine and database time plus one local mock
+  embedding call ([Performance](#performance)).
+- **Lightweight infrastructure:** the engine, PostgreSQL and Qdrant, and nothing else to operate. In the same
+  benchmark, all three together used at most 469 MiB, excluding page cache.
+- **Self-hosted or hosted:** run it with Docker Compose on your own infrastructure with any OpenAI-compatible model
+  provider, or try the free hosted developer preview at [app.memquira.com](https://app.memquira.com).
+- **MCP, Python and REST:** an MCP server for Claude Code and other MCP clients, a typed Python client, and a REST
+  API with an OpenAPI spec.
 
-Agents forget everything between sessions, and putting whole histories into every prompt is slow, expensive and
-easy to leak across users. Memquira keeps a compact, structured memory per user instead:
+## Performance
 
-- **Controlled token use.** Facts are extracted once at write time; reads return only the memories that fit a
-  token budget you choose, instead of replaying the conversation.
-- **Small footprint.** A single native binary with bounded concurrency, request deadlines and admission control.
-- **Self-hosted.** Your data stays in your PostgreSQL and Qdrant; any OpenAI-compatible provider, including local
-  models, can do the extraction and embeddings.
+We measured Memquira 0.3.2 with PostgreSQL and Qdrant on one physical CPU core and a shared 4 GiB memory cap, with
+synthetic data and a local mock in place of the model provider.
+
+| Figure | Result |
+|---|---|
+| Context retrieval, 10,000 memories, 1 client | p95 19.1 ms |
+| Search, 1,000 memories, 1 client | median 5.8 ms |
+| Engine memory | 11 MiB idle, at most 99 MiB under load |
+| Engine + PostgreSQL + Qdrant | at most 469 MiB excluding page cache; their cgroup peak including page cache was 1,504 MiB of the 4 GiB cap |
+| Sustained context load, 16 clients, 10 minutes | 46,078 requests, 0 errors, 76.8 req/s, p99 274 ms |
+| Restart to ready, about 25,500 memories stored | 0.75–0.81 s |
+| First start to ready, empty databases with migrations | 1.29 s |
+| Native binary / container image | 50 MB / 163 MB |
+
+**These figures exclude model latency.** With a real provider, every write waits for extraction and embedding,
+and every query waits for one embedding call.
+
+They are the conditions of one run, not hardware requirements, and they make no comparison with other systems.
+
+The [report](perf/reports/REPORT_v0.3.2.md) has the method, every result, the limitations and how to reproduce the
+run. The [kit](perf/) holds the raw data and a script that recomputes every figure.
+
+## Integrations
+
+| Integration | Status | Install |
+|---|---|---|
+| REST API | Stable within 0.x | [API reference](docs/api-reference.md), `GET /openapi.json`, Swagger UI at `/docs` |
+| Python client (`memquira`) | Preview; not on PyPI yet | `pip install ./clients/python` ([README](clients/python/)) |
+| MCP server (`memquira-mcp`) | Preview; not on PyPI yet | From a checkout ([README](integrations/mcp-python/)) |
+
+MCP client support is listed below.
+
+| MCP client | Status |
+|---|---|
+| Claude Code | Verified in real sessions |
+| Codex | Tested automatically with Codex's own MCP client |
+| Cursor and other stdio clients | Protocol tested with the official MCP client |
 
 ## Core capabilities
 
@@ -58,8 +98,11 @@ results and returns them, or packs them into a context string. See [docs/archite
 ## Requirements
 
 - **Quick start:** Docker with Compose v2. No API keys or external services.
-- **Production:** a Linux host with Docker (2 vCPU and 4 GB RAM is enough for a small deployment), PostgreSQL 16
-  and Qdrant 1.18 (both included in the Compose stack), and an API key for an OpenAI-compatible provider.
+- **Production:** a Linux host with Docker, PostgreSQL 16
+  and Qdrant 1.18 (both included in the Compose stack), and an API key for an OpenAI-compatible provider. Size the
+  host for your own load. For reference, the [benchmark](#performance) ran the engine, PostgreSQL and Qdrant on one
+  physical core (two hyperthreads of an Intel Xeon Platinum 8488C) with a combined 4 GiB memory cap: a test
+  condition, not a minimum.
 - **Building from source:** Rust 1.89 or newer (edition 2024).
 
 ## Quick start
@@ -190,8 +233,8 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not
 
 - Pre-1.0: no compatibility promise between releases; back up before upgrades that add migrations.
 - Rate limits, circuit breakers and some caches are per process: run one API instance per database.
-- Memory quality depends on the extraction model. This project publishes no benchmark results; measure quality
-  on your own data.
+- Memory quality depends on the extraction model. This project publishes performance results only, no memory-quality
+  (accuracy) results; measure quality on your own data.
 - Memquira authenticates applications, not end users, and has no user interface or billing.
 - The clients in `examples/` are examples, not published SDK packages.
 

@@ -1,0 +1,277 @@
+# TYPE memcore_provider_usage_reports_total counter
+memcore_provider_usage_reports_total{provider="openai",role="embedding",outcome="reported"} 3676
+
+# TYPE memcore_provider_requests_total counter
+memcore_provider_requests_total{provider="openai",role="embedding",operation="embedding_embed_query",status="success"} 3676
+
+# TYPE memcore_ingest_recovery_sweeps_total counter
+memcore_ingest_recovery_sweeps_total{result="complete"} 1
+
+# TYPE memcore_requests_shed_total counter
+memcore_requests_shed_total{class="read",reason="capacity"} 0
+memcore_requests_shed_total{class="write",reason="queue_timeout"} 0
+memcore_requests_shed_total{class="other",reason="queue_timeout"} 0
+memcore_requests_shed_total{class="health",reason="capacity"} 0
+memcore_requests_shed_total{class="admin",reason="capacity"} 0
+memcore_requests_shed_total{class="admin",reason="queue_timeout"} 0
+memcore_requests_shed_total{class="read",reason="queue_timeout"} 0
+memcore_requests_shed_total{class="write",reason="capacity"} 0
+memcore_requests_shed_total{class="health",reason="queue_timeout"} 0
+memcore_requests_shed_total{class="other",reason="capacity"} 0
+
+# TYPE memcore_http_requests_total counter
+memcore_http_requests_total{method="POST",route="/api/v1/memories/context",status="200"} 1838
+memcore_http_requests_total{method="GET",route="/health/ready",status="200"} 14
+
+# TYPE memcore_provider_reported_tokens_total counter
+memcore_provider_reported_tokens_total{provider="openai",role="embedding",direction="input"} 79244
+
+# TYPE memcore_provider_permit_timeouts_total counter
+memcore_provider_permit_timeouts_total{role="chat"} 0
+memcore_provider_permit_timeouts_total{role="embedding"} 0
+
+# TYPE memcore_request_deadline_exceeded_total counter
+memcore_request_deadline_exceeded_total{class="admin"} 0
+memcore_request_deadline_exceeded_total{class="write"} 0
+memcore_request_deadline_exceeded_total{class="read"} 0
+
+# TYPE memcore_ingest_journal_oldest_age_seconds gauge
+memcore_ingest_journal_oldest_age_seconds 0
+
+# TYPE memcore_quality_tier_info gauge
+memcore_quality_tier_info{tier="compatible-unvalidated",reference_gateway="not_applicable",llm_startup_probe="skipped"} 1
+
+# TYPE memcore_http_requests_in_flight gauge
+memcore_http_requests_in_flight{class="read"} 0
+memcore_http_requests_in_flight{class="health"} 1
+
+# TYPE memcore_admission_active gauge
+memcore_admission_active{class="read"} 0
+memcore_admission_active{class="admin"} 0
+memcore_admission_active{class="write"} 0
+
+# TYPE memcore_ingest_journal_max_rollback_attempts gauge
+memcore_ingest_journal_max_rollback_attempts 0
+
+# TYPE memcore_ingest_journal_pending gauge
+memcore_ingest_journal_pending 0
+
+# TYPE memcore_admission_waiting gauge
+memcore_admission_waiting{class="admin"} 0
+memcore_admission_waiting{class="write"} 0
+memcore_admission_waiting{class="read"} 0
+
+# TYPE memcore_process_resident_memory_bytes gauge
+memcore_process_resident_memory_bytes 60641280
+
+# TYPE memcore_provider_permits_in_use gauge
+memcore_provider_permits_in_use{role="chat"} 0
+memcore_provider_permits_in_use{role="embedding"} 0
+
+# TYPE memcore_stage_duration_seconds histogram
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.0005"} 1
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.001"} 55
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.0025"} 220
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.005"} 1796
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.01"} 1835
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_vector_search",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="episode_vector_search"} 6.178211967000002
+memcore_stage_duration_seconds_count{path="search",stage="episode_vector_search"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.0005"} 0
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.001"} 2
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.0025"} 1812
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.005"} 1837
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.01"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_query_embed",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="episode_query_embed"} 3.278216498000001
+memcore_stage_duration_seconds_count{path="search",stage="episode_query_embed"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.0005"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.001"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.0025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.005"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.01"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_merge",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="episode_merge"} 0.093710606
+memcore_stage_duration_seconds_count{path="search",stage="episode_merge"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.0005"} 1837
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.001"} 1837
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.0025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.005"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.01"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_merge",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="fact_merge"} 0.19364502100000003
+memcore_stage_duration_seconds_count{path="search",stage="fact_merge"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.0005"} 0
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.001"} 13
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.0025"} 1808
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.005"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.01"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_query_embed",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="fact_query_embed"} 3.2799858230000005
+memcore_stage_duration_seconds_count{path="search",stage="fact_query_embed"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.0005"} 4
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.001"} 361
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.0025"} 1833
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.005"} 1837
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.01"} 1837
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.025"} 1837
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="d76_render",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="d76_render"} 2.1440114630000005
+memcore_stage_duration_seconds_count{path="search",stage="d76_render"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.0005"} 0
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.001"} 5
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.0025"} 20
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.005"} 1753
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.01"} 1833
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_vector_search",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="fact_vector_search"} 6.691332271000002
+memcore_stage_duration_seconds_count{path="search",stage="fact_vector_search"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.0005"} 6
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.001"} 9
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.0025"} 9
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.005"} 9
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.01"} 1720
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.025"} 1833
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="fact_sql_fetch",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="fact_sql_fetch"} 15.521351251999999
+memcore_stage_duration_seconds_count{path="search",stage="fact_sql_fetch"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.0005"} 75
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.001"} 893
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.0025"} 1816
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.005"} 1834
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.01"} 1837
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.025"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.05"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.25"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="0.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="1"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="2.5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="5"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="10"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="30"} 1838
+memcore_stage_duration_seconds_bucket{path="search",stage="episode_sql_fetch",le="+Inf"} 1838
+memcore_stage_duration_seconds_sum{path="search",stage="episode_sql_fetch"} 1.9137819880000002
+memcore_stage_duration_seconds_count{path="search",stage="episode_sql_fetch"} 1838
+
+# TYPE memcore_http_request_duration_seconds histogram
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="0.005"} 2
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="0.01"} 9
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="0.025"} 1792
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="0.05"} 1837
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="0.1"} 1838
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="0.25"} 1838
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="0.5"} 1838
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="1"} 1838
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="2.5"} 1838
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="5"} 1838
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="10"} 1838
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="30"} 1838
+memcore_http_request_duration_seconds_bucket{method="POST",route="/api/v1/memories/context",status="200",le="+Inf"} 1838
+memcore_http_request_duration_seconds_sum{method="POST",route="/api/v1/memories/context",status="200"} 28.857046490000002
+memcore_http_request_duration_seconds_count{method="POST",route="/api/v1/memories/context",status="200"} 1838
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="0.005"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="0.01"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="0.025"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="0.05"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="0.1"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="0.25"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="0.5"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="1"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="2.5"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="5"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="10"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="30"} 14
+memcore_http_request_duration_seconds_bucket{method="GET",route="/health/ready",status="200",le="+Inf"} 14
+memcore_http_request_duration_seconds_sum{method="GET",route="/health/ready",status="200"} 0.028062034000000003
+memcore_http_request_duration_seconds_count{method="GET",route="/health/ready",status="200"} 14
+
+# TYPE memcore_ingest_recovery_sweep_seconds summary
+memcore_ingest_recovery_sweep_seconds{quantile="0"} 0.022182872
+memcore_ingest_recovery_sweep_seconds{quantile="0.5"} 0.022181425762136883
+memcore_ingest_recovery_sweep_seconds{quantile="0.9"} 0.022181425762136883
+memcore_ingest_recovery_sweep_seconds{quantile="0.95"} 0.022181425762136883
+memcore_ingest_recovery_sweep_seconds{quantile="0.99"} 0.022181425762136883
+memcore_ingest_recovery_sweep_seconds{quantile="0.999"} 0.022181425762136883
+memcore_ingest_recovery_sweep_seconds{quantile="1"} 0.022182872
+memcore_ingest_recovery_sweep_seconds_sum 0.022182872
+memcore_ingest_recovery_sweep_seconds_count 1
+

@@ -1,0 +1,66 @@
+# Benchmark stack: the released engine image with PostgreSQL and Qdrant, as in docker/docker-compose.prod.yml, and
+# the deterministic mock provider in place of the model provider. Nothing is exposed beyond 127.0.0.1.
+#
+# CPU placement: STACK_CPUS (engine, PostgreSQL, Qdrant) and TOOLS_CPUS (mock provider; k6 runs on the same CPUs) keep
+# the load generator off the measured CPUs. On a 4-vCPU host, give the stack one physical core's two hyperthreads
+# (see README: "lscpu -e"), which is the CPU of a 2-vCPU cloud instance.
+name: memquira-perf
+
+services:
+  postgres:
+    image: postgres:16.14@sha256:081f1bc7bd5e143dbb6e487b710bbc27712cdcfaced4c071b8e47349aa1b4171
+    environment:
+      POSTGRES_DB: memcore
+      POSTGRES_USER: memcore
+      POSTGRES_PASSWORD: perf-only-password
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    cpuset: "${STACK_CPUS:-0,1}"
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U memcore -d memcore"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  qdrant:
+    image: qdrant/qdrant:v1.18.0@sha256:b3063c673f3973877c038eeecc392bad5011f072ee7892b56c9a8e204a3bdea9
+    volumes: [qdrant_data:/qdrant/storage]
+    cpuset: "${STACK_CPUS:-0,1}"
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  mock:
+    image: python:3.13-slim
+    command: ["python", "-u", "/perf/mock_provider.py", "--port", "9000"]
+    volumes: ["./mock_provider.py:/perf/mock_provider.py:ro"]
+    cpuset: "${TOOLS_CPUS:-2,3}"
+    ports: ["127.0.0.1:9000:9000"]
+
+  memquira:
+    image: ${MEMQUIRA_IMAGE:-memquira-api:0.3.2}
+    depends_on:
+      postgres: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
+      mock: {condition: service_started}
+    env_file: [engine.env]
+    environment:
+      MEMQUIRA_POSTGRES_URL: postgres://memcore:perf-only-password@postgres:5432/memcore
+      MEMQUIRA_QDRANT_URL: http://qdrant:6334
+      MEMQUIRA_LLM_BASE_URL: http://mock:9000/v1
+      MEMQUIRA_EMBEDDING_BASE_URL: http://mock:9000/v1
+    cpuset: "${STACK_CPUS:-0,1}"
+    mem_limit: 1g
+    ports: ["127.0.0.1:${PERF_PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  postgres_data:
+  qdrant_data:
