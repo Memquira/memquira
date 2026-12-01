@@ -17,9 +17,13 @@ env:
   # Same toolchain as the Docker builder (docker/Dockerfile).
   RUST_TOOLCHAIN: "1.89.0"
 
+# Where this runs: the full suite runs in Memquira/memquira, on pull requests and on main. Copies of this workflow
+# in other repositories (forks, mirrors) run only the quick checks (format, dependencies and licences, secret
+# scan), on pull requests only, so they use few Actions minutes.
 jobs:
   format:
     name: Format
+    if: github.repository == 'Memquira/memquira' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +35,7 @@ jobs:
 
   clippy:
     name: Clippy
+    if: github.repository == 'Memquira/memquira'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +48,7 @@ jobs:
 
   test:
     name: Test
+    if: github.repository == 'Memquira/memquira'
     runs-on: ubuntu-latest
     env:
       # About 140 test binaries are linked; line tables keep backtraces readable and the target directory within
@@ -70,6 +76,7 @@ jobs:
 
   integration:
     name: Integration (PostgreSQL + Qdrant)
+    if: github.repository == 'Memquira/memquira'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -95,6 +102,7 @@ jobs:
 
   features:
     name: Feature builds
+    if: github.repository == 'Memquira/memquira'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,6 +115,7 @@ jobs:
 
   supply-chain:
     name: Dependencies and licences
+    if: github.repository == 'Memquira/memquira' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,8 +125,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - run: cargo install cargo-audit --locked
-      - run: cargo audit
+      # cargo-deny above already checks the RustSec advisories; cargo-audit is a second reader of the same
+      # database that takes minutes to compile, so it runs in Memquira/memquira only.
+      - if: github.repository == 'Memquira/memquira'
+        run: cargo install cargo-audit --locked
+      - if: github.repository == 'Memquira/memquira'
+        run: cargo audit
       - name: Third-party licence file is current
         run: |
           cargo fetch --locked
@@ -125,6 +138,7 @@ jobs:
 
   secrets:
     name: Secret scan
+    if: github.repository == 'Memquira/memquira' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -139,6 +153,7 @@ jobs:
 
   docker:
     name: Docker image
+    if: github.repository == 'Memquira/memquira'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -151,9 +166,12 @@ jobs:
           build-args: CARGO_FEATURES=postgres,qdrant
           push: false
           tags: memquira:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   python-client:
     name: Python client (${{ matrix.python }})
+    if: github.repository == 'Memquira/memquira'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -175,6 +193,7 @@ jobs:
 
   mcp-python:
     name: MCP server (${{ matrix.python }})
+    if: github.repository == 'Memquira/memquira'
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -197,6 +216,7 @@ jobs:
 
   python-client-e2e:
     name: Python client end to end
+    if: github.repository == 'Memquira/memquira'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

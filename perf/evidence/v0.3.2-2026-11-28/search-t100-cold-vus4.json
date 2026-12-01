@@ -1,0 +1,35 @@
+{
+ "op": "search",
+ "dataset": "t100",
+ "pool": "cold",
+ "vus": 4,
+ "duration_s": 30,
+ "warmup_ms": 10000,
+ "requests": 10255,
+ "ok": 10255,
+ "errors": 0,
+ "error_rate": 0,
+ "offered_rps": 341.8333333333333,
+ "admitted_rps": 341.8333333333333,
+ "throughput_rps": 341.8333333333333,
+ "path": "engine + stores + mock provider",
+ "errors_by_status": {},
+ "latency_ms": {
+   "mean": 11.542267261531014,
+   "p50": 11.178039,
+   "p95": 15.133431199999995,
+   "p99": 21.583403359999995,
+   "min": 6.714172,
+   "max": 33.026358,
+   "count": 10255
+  },
+ "ok_latency_ms": {
+   "mean": 11.542267261531014,
+   "p50": 11.178039,
+   "p95": 15.133431199999995,
+   "p99": 21.583403359999995,
+   "min": 6.714172,
+   "max": 33.026358,
+   "count": 10255
+  }
+}

@@ -1,0 +1,9 @@
+# Used by run.sh when STACK_MEM_LIMIT is set (systemd hosts): the three stack services share one cgroup,
+# memquira-perf.slice, which caps their combined memory (MemoryMax) and CPUs (AllowedCPUs).
+services:
+  postgres:
+    cgroup_parent: memquira-perf.slice
+  qdrant:
+    cgroup_parent: memquira-perf.slice
+  memquira:
+    cgroup_parent: memquira-perf.slice

@@ -1,0 +1,13 @@
+captured_at 2026-11-28T11:25:57Z (manual capture: the kit version on this host read the wrong slice path; fixed in kit [commit id redacted])
+path /sys/fs/cgroup/memquira.slice/memquira-perf.slice
+memory.max 4294967296
+memory.swap.max 0
+memory.peak 1577537536
+memory.current 1314902016
+cpuset.cpus.effective 0,2
+memory.events: low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 sock_throttled 0 
+-- per container memory.peak
+/memquira-perf-memquira-1 39424000 events: low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 sock_throttled 0 
+/memquira-perf-postgres-1 814436352 events: low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 sock_throttled 0 
+/memquira-perf-mock-1 42897408 events: low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 sock_throttled 0 
+/memquira-perf-qdrant-1 964288512 events: low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 sock_throttled 0 

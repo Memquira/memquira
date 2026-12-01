@@ -1,0 +1,4 @@
+# Keep the kit LF in every checkout and export (the 2026-11-28 run received CRLF copies from a Windows export).
+* text eol=lf
+# Raw evidence keeps its exact bytes, so MANIFEST.sha256 verifies on every platform.
+evidence/** -text
