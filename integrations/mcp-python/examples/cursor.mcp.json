@@ -5,7 +5,10 @@
       "command": "uvx",
       "args": ["memquira-mcp"],
       "env": {
-        "MEMQUIRA_API_KEY": "${env:MEMQUIRA_API_KEY}"
+        "MEMQUIRA_URL": "${env:MEMQUIRA_URL}",
+        "MEMQUIRA_API_KEY": "${env:MEMQUIRA_API_KEY}",
+        "MEMQUIRA_ORG_ID": "${env:MEMQUIRA_ORG_ID}",
+        "MEMQUIRA_USER_ID": "${env:MEMQUIRA_USER_ID}"
       }
     }
   }
