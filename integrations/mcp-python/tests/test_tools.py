@@ -92,7 +92,7 @@ async def test_remember_stores_with_bound_identity_and_idempotency_key() -> None
     assert message == {"role": "user", "content": "We use PostgreSQL and Axum.", "message_id": data["request_id"]}
     assert request.headers["authorization"] == f"Bearer {API_KEY}"
     assert request.headers["x-organization-id"] == ORG
-    assert request.headers["user-agent"].startswith("memquira-mcp/0.1.0 memquira-python/")
+    assert request.headers["user-agent"].startswith("memquira-mcp/0.1.1 memquira-python/")
 
 
 async def test_remember_retry_with_same_request_id_is_not_stored_twice() -> None:

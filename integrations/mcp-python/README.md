@@ -2,7 +2,8 @@
 
 `memquira-mcp` gives your AI coding assistant a long-term memory that lasts across sessions, projects and tools. It is
 a small [Model Context Protocol](https://modelcontextprotocol.io) server that runs on your machine and talks to a
-Memquira server that you run yourself. Connecting to the hosted service at app.memquira.com is not available yet.
+Memquira server: one you run yourself, or the hosted developer preview at
+[app.memquira.com](https://app.memquira.com).
 
 ```text
 Claude Code / any MCP client
@@ -11,7 +12,7 @@ Claude Code / any MCP client
 memquira-mcp ── one fixed identity, from your configuration
    │ HTTPS (Memquira Python client)
    ▼
-Your Memquira server (/api/v1)
+Your Memquira server (/api/v1)      or      app.memquira.com (developer token)
 ```
 
 The assistant gets five tools. It decides when to call them; nothing is collected in the background.
@@ -24,9 +25,10 @@ The assistant gets five tools. It decides when to call them; nothing is collecte
 | `list_memories` | Page through stored memories, with their ids | No |
 | `delete_memory` | Delete one memory by id | Deletes one memory |
 
-**Status: preview (0.1).** It needs a Memquira server that you run yourself: the
-[quick start](https://github.com/Memquira/memquira/blob/main/README.md#quick-start) runs one locally; then
-[install](#install) this package.
+**Status: preview (0.1).** [Install](#install) this package, then connect it to the
+[hosted developer preview](#connect-to-the-hosted-developer-preview) with a developer token, or to a Memquira server
+that you run yourself (the [quick start](https://github.com/Memquira/memquira/blob/main/README.md#quick-start) runs
+one locally).
 
 ## Client support
 
@@ -51,6 +53,7 @@ Two different things are checked:
 - [Client support](#client-support)
 - [Install](#install)
 - [Connect to a self-hosted Memquira](#connect-to-a-self-hosted-memquira)
+- [Connect to the hosted developer preview](#connect-to-the-hosted-developer-preview)
 - [Claude Code](#claude-code)
 - [Cursor](#cursor)
 - [Codex](#codex)
@@ -129,15 +132,40 @@ The server reads its configuration from environment variables, once, at start. N
 One server process acts for one `MEMQUIRA_USER_ID`. To keep separate memories, for example per project or per
 person, configure separate servers with different user ids.
 
+## Connect to the hosted developer preview
+
+1. Sign in at [app.memquira.com](https://app.memquira.com) (or create an account: e-mail verification and the
+   preview's eligibility rules apply).
+2. Open **Developer API** and create a **developer token** with the scopes you want (read and write; add delete if
+   the assistant may delete memories). Copy it: it is shown once.
+3. Configure only the token:
+
+   | Variable | Meaning |
+   |---|---|
+   | `MEMQUIRA_API_KEY` | The developer token (`mqd_…`) |
+   | `MEMQUIRA_URL` | Optional; defaults to `https://app.memquira.com` |
+
+   Do not set `MEMQUIRA_ORG_ID` or `MEMQUIRA_USER_ID`: the account comes from the token, and the server refuses to
+   start if they are set.
+
+The connector uses the same memories as your dashboard and is subject to the same preview limits, shown on the
+Developer API page: `remember` counts as a memory write; `search_memory` and `get_context` count as searches;
+`list_memories` and `delete_memory` are free. When a limit is reached the tool says so and when it resets, and
+nothing is stored. Revoke a token on the same page at any time; it stops working immediately.
+
 ## Claude Code
 
 Add the server for your user (all projects):
 
 ```bash
+# self-hosted
 claude mcp add memquira --scope user \
   --env MEMQUIRA_URL=https://memory.example.com --env MEMQUIRA_API_KEY=mc_live_... \
   --env MEMQUIRA_ORG_ID=my-org --env MEMQUIRA_USER_ID=alice \
   -- uvx memquira-mcp
+
+# hosted
+claude mcp add memquira --scope user --env MEMQUIRA_API_KEY=mqd_... -- uvx memquira-mcp
 ```
 
 `--scope user` stores the configuration, key included, in your Claude Code user settings (`~/.claude.json`). To share
@@ -190,19 +218,17 @@ Put this in `.cursor/mcp.json` in a project, or `~/.cursor/mcp.json` for all pro
       "command": "uvx",
       "args": ["memquira-mcp"],
       "env": {
-        "MEMQUIRA_URL": "${env:MEMQUIRA_URL}",
-        "MEMQUIRA_API_KEY": "${env:MEMQUIRA_API_KEY}",
-        "MEMQUIRA_ORG_ID": "${env:MEMQUIRA_ORG_ID}",
-        "MEMQUIRA_USER_ID": "${env:MEMQUIRA_USER_ID}"
+        "MEMQUIRA_API_KEY": "${env:MEMQUIRA_API_KEY}"
       }
     }
   }
 }
 ```
 
-`${env:NAME}` reads each variable from the environment Cursor was started in, which keeps the key out of the file.
-Cursor can also read the variables from a file with `"envFile": "${workspaceFolder}/.env"` (keep that file out of
-version control). Enable the server under Cursor's MCP settings and check **Output → MCP Logs** if
+That is the hosted configuration; for a self-hosted server add `MEMQUIRA_URL`, `MEMQUIRA_ORG_ID` and
+`MEMQUIRA_USER_ID`. `${env:NAME}` reads the variable from the environment Cursor was started in, which keeps the key
+out of the file. Cursor can also read the variables from a file with `"envFile": "${workspaceFolder}/.env"` (keep
+that file out of version control). Enable the server under Cursor's MCP settings and check **Output → MCP Logs** if
 it does not start.
 
 Cursor compatibility follows from the MCP standard (stdio, tools, structured results) but has not yet been checked
@@ -218,13 +244,16 @@ The Codex CLI and the Codex IDE extension read the same configuration: `~/.codex
 [mcp_servers.memquira]
 command = "uvx"
 args = ["memquira-mcp"]
-env_vars = ["MEMQUIRA_URL", "MEMQUIRA_API_KEY", "MEMQUIRA_ORG_ID", "MEMQUIRA_USER_ID"]
+env_vars = ["MEMQUIRA_API_KEY"]
 startup_timeout_sec = 30
 tool_timeout_sec = 90
 
 [mcp_servers.memquira.tools.delete_memory]
 approval_mode = "prompt"
 ```
+
+That is the hosted configuration. For a self-hosted server, list all four variables:
+`env_vars = ["MEMQUIRA_URL", "MEMQUIRA_API_KEY", "MEMQUIRA_ORG_ID", "MEMQUIRA_USER_ID"]`.
 
 - **Credentials.** `env_vars` forwards the named variables from the environment Codex was started in, so the key
   never appears in the file. Avoid `env = { ... }` and `codex mcp add --env`, which write values into
@@ -342,8 +371,8 @@ Every returned memory text is cut at 1,000 characters (`"truncated": true`).
 
 - **Identity is configuration, not a tool argument.** The organization, user, server and key are read once from the
   environment. One server process acts for one identity; the tool schemas have no identity fields and refuse unknown
-  ones.
-- **Least privilege.** Use a key with only the scopes the assistant needs; the server enforces them.
+  ones. On the hosted preview the account comes from the token, checked by the service on every request.
+- **Least privilege.** Use a key or token with only the scopes the assistant needs; the server enforces them.
   `MEMQUIRA_MCP_READ_ONLY=true` removes the write tools. There is no tool to erase a user, delete in bulk, export or
   administer.
 - **Transport.** `https://` is required except to `localhost`; TLS certificates are always verified; redirects are
@@ -369,8 +398,10 @@ Every returned memory text is cut at 1,000 characters (`"truncated": true`).
 |---|---|
 | `configuration error: MEMQUIRA_… not set` | The client did not pass the variable. Check the `env` block; in Claude Code a `${VAR}` that is unset is passed literally ("unexpanded placeholder") |
 | `plain http:// to a non-local host` | Use `https://`, or `MEMQUIRA_ALLOW_INSECURE_HTTP=true` on a trusted private network |
-| Tool error 401 "rejected" | Wrong, revoked or expired key |
+| `MEMQUIRA_USER_ID is not used with a hosted developer token` | Remove `MEMQUIRA_ORG_ID` and `MEMQUIRA_USER_ID` when using an `mqd_` token |
+| Tool error 401 "rejected" | Wrong, revoked or expired key or token |
 | Tool error 403 with `scope` / `INSUFFICIENT_SCOPE` | The key lacks the scope for that tool; create one with the needed scopes |
+| Tool error 403 `TRIAL_NOT_AVAILABLE`, 429 `DAILY_QUOTA_EXHAUSTED`, 503 `PAID_OPERATIONS_PAUSED` | Hosted preview limits; the message says when they reset. Listing and deleting still work |
 | `UNREACHABLE` | The server is down or the URL is wrong; run `memquira-mcp check` |
 | The redirect error | `MEMQUIRA_URL` points at an address that redirects; use the final address |
 | The assistant never calls the tools | Check `/mcp` (Claude Code) or MCP Logs (Cursor); add the rules snippet; ask it explicitly once ("use Memquira to remember …") |
@@ -384,9 +415,11 @@ stderr, which most clients show in their MCP logs.
 - **On Memquira 0.3.1 and earlier, deleting a memory does not withhold the message it came from.** Memquira keeps
   the original message as conversation history, and on those versions `get_context` can still return its text;
   newer servers leave it out once a memory extracted from it is deleted. Either way the message stays stored until
-  the user's data is erased (`DELETE /api/v1/users/{user_id}` with a key that has the `UserDelete` scope).
-- **Storing runs a language model.** It takes seconds. What is extracted depends on the server's model; with the mock
-  models of a local test server, extraction is only a placeholder.
+  the user's data is erased (self-hosted: `DELETE /api/v1/users/{user_id}` with a key that has the `UserDelete`
+  scope; hosted: Data on the dashboard).
+- **Storing runs a language model.** It takes seconds and, on the hosted preview, counts against your limits. What is
+  extracted depends on the server's model; with the mock models of a local test server, extraction is only a
+  placeholder.
 - **A cancelled `remember` may still complete on the server.** Retry with the same `request_id` to find out without
   storing twice.
 - **One identity per server process.** Multi-user setups need one configured server per user.
