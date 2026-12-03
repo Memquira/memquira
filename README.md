@@ -25,10 +25,11 @@ Qdrant.
   benchmark, all three together used at most 469 MiB, excluding page cache.
 - **Self-hosted engine:** run the engine with Docker Compose on your own infrastructure, with any
   OpenAI-compatible model provider. Your applications call its REST API, Python client or MCP server.
-- **Hosted dashboard preview:** to try Memquira without installing anything, sign up for the free developer
-  preview at [app.memquira.com](https://app.memquira.com). It is a web dashboard where you add messages and see,
-  search and delete the memories extracted from them. It does not offer API access for your own applications yet;
-  for that, self-host the engine.
+- **Hosted developer preview:** to try Memquira without installing anything, sign up for the free developer
+  preview at [app.memquira.com](https://app.memquira.com). The web dashboard lets you add messages and see, search
+  and delete the memories extracted from them. Developer tokens give your own applications and MCP clients access to
+  the same memories over a subset of the REST API ([hosted API](https://app.memquira.com/docs/mcp/#hosted-developer-preview)),
+  within the preview's limits.
 - **MCP, Python and REST:** an MCP server for Claude Code and other MCP clients, a typed Python client, and a REST
   API with an OpenAPI spec.
 
@@ -57,8 +58,8 @@ holds the raw data and a script that recomputes every figure.
 | Integration | Status | Install |
 |---|---|---|
 | REST API | Available | [API reference](docs/api-reference.md), `GET /openapi.json`, Swagger UI at `/docs` |
-| Python client (`memquira`) | Preview; not on PyPI yet | `pip install ./clients/python` ([README](clients/python/)) |
-| MCP server (`memquira-mcp`) | Preview; not on PyPI yet | From a checkout ([README](integrations/mcp-python/)) |
+| Python client (`memquira`) | Preview, on PyPI | `pip install memquira` ([README](clients/python/)) |
+| MCP server (`memquira-mcp`) | Preview, on PyPI; self-hosted or hosted preview | `uvx memquira-mcp` ([README](integrations/mcp-python/)) |
 
 MCP client support is listed below.
 
@@ -173,11 +174,11 @@ call the API from your backend, never from a browser. Endpoints, parameters and 
 `GET /docs`; the committed spec is [openapi/memquira.openapi.json](openapi/memquira.openapi.json).
 
 For Python there is a typed client with sync and async versions and safe retries, in
-[clients/python](clients/python/) (`pip install ./clients/python`; not on PyPI yet). Minimal example clients in
+[clients/python](clients/python/) (`pip install memquira`). Minimal example clients in
 Node.js and curl are in [examples/](examples/).
 
 To give an AI coding assistant such as Claude Code a long-term memory, use the MCP server in
-[integrations/mcp-python](integrations/mcp-python/) (`memquira-mcp`, preview; not on PyPI yet). It runs locally over
+[integrations/mcp-python](integrations/mcp-python/) (`memquira-mcp`, preview; `uvx memquira-mcp`). It runs locally over
 stdio, acts for one configured user, and offers five tools: remember, search, get context, list and delete one
 memory.
 

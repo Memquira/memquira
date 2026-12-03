@@ -10,10 +10,10 @@ asynchronous versions. It covers the operations an application or agent needs:
 - delete one memory;
 - erase a user.
 
-It is not on PyPI yet. Install it from a checkout of this repository:
+Install it from PyPI:
 
 ```bash
-pip install ./clients/python
+pip install memquira
 ```
 
 Python 3.10 or newer; the only dependency is [`httpx`](https://www.python-httpx.org/).
