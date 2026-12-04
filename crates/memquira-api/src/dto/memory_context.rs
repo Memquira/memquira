@@ -50,7 +50,8 @@ pub struct MemoryContextResponse {
     pub render_mode: &'static str,
     /// `e_merge` (facts and episodes) or `facts_only` (episodes disabled: (the facts-only form).
     pub source: &'static str,
-    /// The selected lines joined with `\n`; `"<timestamp>: <text>"` per line.
+    /// The selected lines joined with `\n`; `"<timestamp>: <text>"` per line, or `"<text>"` when the
+    /// item has no timestamp.
     pub text: String,
     /// cl100k_base tokens of `text`.
     pub token_count: usize,
