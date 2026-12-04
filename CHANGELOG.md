@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file. The project fol
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-04
+
 ### Fixed
 
 - `POST /api/v1/memories/context` (and the MCP `get_context` tool) prefixed every line without a timestamp with
