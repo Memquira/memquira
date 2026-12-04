@@ -10,7 +10,7 @@ turns conversations into durable, per-user memories and returns the relevant one
 search results or as a prompt-ready context block. You run it yourself as one small binary next to PostgreSQL and
 Qdrant.
 
-> **Status: 0.3.2, early release.** APIs, configuration and storage formats may change before 1.0. The project
+> **Status: 0.3.3, early release.** APIs, configuration and storage formats may change before 1.0. The project
 > has not been audited by a third party. Do not store regulated or highly sensitive data in it yet.
 
 - **Persistent semantic memory:**
