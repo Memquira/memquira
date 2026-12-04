@@ -4,9 +4,14 @@
 //! - Candidates: semantic facts @100 and episodes @100 merged by raw `vector_score` with the frozen
 //!   tie order (`candidates::merge_by_vector_score`, the documented merge order).
 //!   With episodes off the context is facts only, in search order (the facts-only form).
-//! - Line: `"<timestamp>: <text>"`. A fact's text is its content; an episode's is
-//!   `"<speaker>: <content>"` (an empty speaker when none). The timestamp is the session time in the
-//!   conversational display form, e.g. `4:15 pm on 12 March, 2024`.
+//! - Line: `"<timestamp>: <text>"`, or just `"<text>"` when the item has no timestamp. A fact's text
+//!   is its content; an episode's is `"<speaker>: <content>"`, or just the content when the message has
+//!   no speaker. The timestamp is the session time in the conversational display form, e.g.
+//!   `4:15 pm on 12 March, 2024`.
+//!
+//! The reference harness rendered a missing timestamp as `None` and a missing speaker as an empty label
+//! (`"None: : <content>"`). The server leaves both out: they are noise in a prompt. The packing and
+//! budget rules are unchanged.
 //! - Budget: the rank-order prefix. Lines are kept in order while the newline-joined text of the
 //!   kept lines still fits `token_budget` cl100k_base tokens; the first line that does not fit ends
 //!   the context. Nothing is skipped, truncated or refilled.
@@ -31,8 +36,10 @@ pub const D76_MAX_TOKEN_BUDGET: usize = 4_000;
 /// Retrieval depth for each leg (facts and episodes).
 pub const D76_CANDIDATE_DEPTH: usize = 100;
 
-/// What the harness renders when an item has no timestamp (`f"{None}: ..."` in Python).
-const MISSING_TIMESTAMP: &str = "None";
+/// What the reference harness rendered for an item without a timestamp (`f"{None}: ..."` in Python).
+/// The server renders no timestamp instead (an empty [`D76Line::timestamp`]); research code that
+/// reproduces the harness builds its lines with this value.
+pub const HARNESS_MISSING_TIMESTAMP: &str = "None";
 
 fn tokenizer() -> &'static CoreBPE {
     static BPE: OnceLock<CoreBPE> = OnceLock::new();
@@ -80,28 +87,41 @@ pub fn display_timestamp<Tz: TimeZone>(time: &DateTime<Tz>) -> String {
     )
 }
 
-/// The timestamp text of one candidate, as the harness rendered it:
+/// The timestamp text of one candidate:
 /// - fact: `metadata.timestamp` (the session time the client sent) in display form; a value that is
-///   not an RFC 3339 time is used as given; none at all renders `None`;
-/// - episode: the message time (`observed_at`) in display form; none renders `None`.
+///   not an RFC 3339 time is used as given; none at all gives an empty string;
+/// - episode: the message time (`observed_at`) in display form; none gives an empty string.
 pub fn timestamp_text(candidate: &Candidate) -> String {
     match candidate.kind {
         CandidateKind::Fact => match candidate.metadata.get("timestamp") {
             Some(Value::String(raw)) => DateTime::<FixedOffset>::parse_from_rfc3339(raw)
                 .map(|time| display_timestamp(&time))
                 .unwrap_or_else(|_| raw.clone()),
-            Some(Value::Null) | None => MISSING_TIMESTAMP.to_string(),
+            Some(Value::Null) | None => String::new(),
             Some(other) => other.to_string(),
         },
         CandidateKind::Episode => candidate
             .observed_at
             .map(|time| display_timestamp(&time))
-            .unwrap_or_else(|| MISSING_TIMESTAMP.to_string()),
+            .unwrap_or_default(),
     }
 }
 
-/// The text after the timestamp: a fact's content, or `"<speaker>: <content>"` for an episode.
+/// The text after the timestamp: a fact's content; for an episode `"<speaker>: <content>"`, or the
+/// content alone when the message has no speaker.
 pub fn item_text(candidate: &Candidate) -> String {
+    match (candidate.kind, candidate.speaker.as_deref().map(str::trim)) {
+        (CandidateKind::Episode, Some(speaker)) if !speaker.is_empty() => {
+            format!("{speaker}: {}", candidate.content)
+        }
+        _ => candidate.content.clone(),
+    }
+}
+
+/// The episode / fact text exactly as the reference harness rendered it: an episode is always
+/// `"<speaker>: <content>"`, with an empty speaker when there is none. For research code that reproduces
+/// harness output; the server uses [`item_text`].
+pub fn harness_item_text(candidate: &Candidate) -> String {
     match candidate.kind {
         CandidateKind::Fact => candidate.content.clone(),
         CandidateKind::Episode => format!(
@@ -133,8 +153,13 @@ impl D76Line {
         }
     }
 
+    /// `"<timestamp>: <text>"`, or the text alone when there is no timestamp.
     pub fn line(&self) -> String {
-        format!("{}: {}", self.timestamp, self.text)
+        if self.timestamp.is_empty() {
+            self.text.clone()
+        } else {
+            format!("{}: {}", self.timestamp, self.text)
+        }
     }
 }
 
@@ -783,7 +808,7 @@ mod fill_shortcut_tests {
                 id: Uuid::from_u128(n),
                 vector_score: 0.5,
                 timestamp: if n % 7 == 0 {
-                    MISSING_TIMESTAMP.to_string()
+                    HARNESS_MISSING_TIMESTAMP.to_string()
                 } else {
                     "9:15 am on 3 March, 2031".to_string()
                 },
@@ -911,7 +936,7 @@ mod fill_performance_parity_tests {
             let base = FRAGMENTS[(n % FRAGMENTS.len() as u128) as usize];
             let repeat = 1 + (n * 37 % 23) as usize * (if n % 5 == 0 { 40 } else { 1 });
             let timestamp = match n % 9 {
-                0 => MISSING_TIMESTAMP.to_string(),
+                0 => HARNESS_MISSING_TIMESTAMP.to_string(),
                 3 => "  raw, not a time".to_string(),
                 6 => "(bracketed)".to_string(),
                 4 => "über-early, 3 March 2031".to_string(),
@@ -1245,5 +1270,114 @@ mod evidence_packing_tests {
             "\"evidence\""
         );
         assert_eq!(D76Packing::default(), D76Packing::Prefix);
+    }
+}
+
+#[cfg(test)]
+mod line_label_tests {
+    use super::*;
+    use chrono::Utc;
+
+    fn candidate(
+        kind: CandidateKind,
+        speaker: Option<&str>,
+        metadata: Value,
+        observed: bool,
+    ) -> Candidate {
+        Candidate {
+            kind,
+            id: Uuid::from_u128(7),
+            content: "The user is vegetarian.".to_string(),
+            vector_score: 0.5,
+            rank: 1,
+            source_message_ids: Vec::new(),
+            message_id: None,
+            session_id: None,
+            speaker: speaker.map(str::to_string),
+            metadata,
+            event_time: None,
+            observed_at: observed.then(|| Utc.with_ymd_and_hms(2031, 3, 3, 9, 15, 0).unwrap()),
+            query_index: 0,
+            rerank_score: None,
+        }
+    }
+
+    #[test]
+    fn a_fact_without_a_timestamp_has_no_label() {
+        let line =
+            D76Line::from_candidate(&candidate(CandidateKind::Fact, None, Value::Null, false));
+        assert_eq!(line.timestamp, "");
+        assert_eq!(line.line(), "The user is vegetarian.");
+        let with_null = serde_json::json!({ "timestamp": null });
+        assert_eq!(
+            D76Line::from_candidate(&candidate(CandidateKind::Fact, None, with_null, false)).line(),
+            "The user is vegetarian."
+        );
+    }
+
+    #[test]
+    fn a_fact_with_a_timestamp_keeps_it() {
+        let metadata = serde_json::json!({ "timestamp": "2031-03-03T09:15:00Z" });
+        let line = D76Line::from_candidate(&candidate(CandidateKind::Fact, None, metadata, false));
+        assert_eq!(
+            line.line(),
+            "9:15 am on 3 March, 2031: The user is vegetarian."
+        );
+    }
+
+    #[test]
+    fn an_episode_without_speaker_or_time_is_its_content() {
+        for speaker in [None, Some(""), Some("  ")] {
+            let line = D76Line::from_candidate(&candidate(
+                CandidateKind::Episode,
+                speaker,
+                Value::Null,
+                false,
+            ));
+            assert_eq!(
+                line.line(),
+                "The user is vegetarian.",
+                "speaker {speaker:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_episode_with_speaker_and_time_keeps_both() {
+        let line = D76Line::from_candidate(&candidate(
+            CandidateKind::Episode,
+            Some("user"),
+            Value::Null,
+            true,
+        ));
+        assert_eq!(
+            line.line(),
+            "9:15 am on 3 March, 2031: user: The user is vegetarian."
+        );
+        let no_time = D76Line::from_candidate(&candidate(
+            CandidateKind::Episode,
+            Some("user"),
+            Value::Null,
+            false,
+        ));
+        assert_eq!(no_time.line(), "user: The user is vegetarian.");
+    }
+
+    #[test]
+    fn the_rendered_context_has_no_none_labels() {
+        let lines: Vec<D76Line> = [
+            candidate(CandidateKind::Fact, None, Value::Null, false),
+            candidate(CandidateKind::Episode, None, Value::Null, false),
+        ]
+        .iter()
+        .map(D76Line::from_candidate)
+        .collect();
+        let context = render(&lines, 1_500);
+        assert_eq!(
+            context.text,
+            "The user is vegetarian.\nThe user is vegetarian."
+        );
+        assert!(!context.text.contains("None"));
+        assert!(context.items.iter().all(|item| item.line == item.text));
     }
 }

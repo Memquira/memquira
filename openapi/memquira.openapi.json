@@ -2833,7 +2833,7 @@
         "tags": [
           "Memories"
         ],
-        "summary": "The validated server-side context for one user, rendered by the server: semantic facts @100\nand episodes @100 merged by raw vector score with deterministic exact-tie rules (facts only when\nepisodes are disabled), lines `\"<timestamp>: <text>\"`, and the cl100k_base rank-order prefix at\n`token_budget` (default 1,500): the first line that does not fit ends the context. Requires\n`MEMQUIRA_SEARCH_MAX_LIMIT >= 100`.",
+        "summary": "The validated server-side context for one user, rendered by the server: semantic facts @100\nand episodes @100 merged by raw vector score with deterministic exact-tie rules (facts only when\nepisodes are disabled), lines `\"<timestamp>: <text>\"` (`\"<text>\"` without a timestamp), and the\ncl100k_base rank-order prefix at `token_budget` (default 1,500): the first line that does not fit\nends the context. Requires\n`MEMQUIRA_SEARCH_MAX_LIMIT >= 100`.",
         "operationId": "memory_context",
         "parameters": [
           {
@@ -7096,7 +7096,7 @@
           },
           "text": {
             "type": "string",
-            "description": "The selected lines joined with `\\n`; `\"<timestamp>: <text>\"` per line."
+            "description": "The selected lines joined with `\\n`; `\"<timestamp>: <text>\"` per line, or `\"<text>\"` when the\nitem has no timestamp."
           },
           "token_budget": {
             "type": "integer",

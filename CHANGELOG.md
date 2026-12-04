@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file. The project fol
 
 ## [Unreleased]
 
+### Fixed
+
+- `POST /api/v1/memories/context` (and the MCP `get_context` tool) prefixed every line without a timestamp with
+  `None: `, and every message without a speaker name with an empty `: ` label (`None: : I'm planning a trip…`). Lines
+  now read `"<timestamp>: <text>"`, or just the text when there is no timestamp; a message without a speaker is its
+  content. Items' `timestamp` is an empty string when there is none (was `"None"`). Packing and the token budget rules
+  are unchanged; token counts are slightly lower.
+
 ## [0.3.2] - 2026-11-27
 
 ### Added

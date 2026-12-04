@@ -5,6 +5,11 @@
 //! The golden transcript `tests/fixtures/ar023_s1_parity.golden` was written by THIS test on the
 //! pre-change engine source (`MEMQUIRA_AR023_S1_GOLDEN_WRITE=1`); the test uses only API
 //! that exists there. Ids (random per run) are replaced by fixture labels; nothing else is edited.
+//!
+//! Regenerated once for the context line-label fix (no `None: ` / empty `: ` labels): the only
+//! changes are in the context outputs — the labels removed, timestamps `None` → empty, lower token
+//! counts, and, where the budget now fits more, further items appended in the same rank order.
+//! Search and candidate outputs are unchanged.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

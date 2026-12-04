@@ -187,15 +187,20 @@ async fn renders_lines_with_exact_token_accounting_and_stays_in_tenant() {
         assert!(!items.is_empty());
         let lines: Vec<&str> = items.iter().map(|i| i["line"].as_str().unwrap()).collect();
         assert_eq!(lines.join("\n"), text, "text is the joined lines");
+        // No "None: " label for items without a timestamp, and no empty speaker label.
+        assert!(!text.contains("None: "), "{text}");
+        assert!(!text.lines().any(|l| l.starts_with(": ")), "{text}");
         for item in items {
-            assert_eq!(
-                item["line"].as_str().unwrap(),
-                format!(
-                    "{}: {}",
-                    item["timestamp"].as_str().unwrap(),
-                    item["text"].as_str().unwrap()
-                )
+            let (timestamp, item_text) = (
+                item["timestamp"].as_str().unwrap(),
+                item["text"].as_str().unwrap(),
             );
+            let expected = if timestamp.is_empty() {
+                item_text.to_string()
+            } else {
+                format!("{timestamp}: {item_text}")
+            };
+            assert_eq!(item["line"].as_str().unwrap(), expected);
             assert_eq!(
                 item["tokens"].as_u64().unwrap() as usize,
                 count_tokens(item["line"].as_str().unwrap())

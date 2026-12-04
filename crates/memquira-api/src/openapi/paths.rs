@@ -187,8 +187,9 @@ pub fn search_candidates() {}
 
 /// The validated server-side context for one user, rendered by the server: semantic facts @100
 /// and episodes @100 merged by raw vector score with deterministic exact-tie rules (facts only when
-/// episodes are disabled), lines `"<timestamp>: <text>"`, and the cl100k_base rank-order prefix at
-/// `token_budget` (default 1,500): the first line that does not fit ends the context. Requires
+/// episodes are disabled), lines `"<timestamp>: <text>"` (`"<text>"` without a timestamp), and the
+/// cl100k_base rank-order prefix at `token_budget` (default 1,500): the first line that does not fit
+/// ends the context. Requires
 /// `MEMQUIRA_SEARCH_MAX_LIMIT >= 100`.
 #[utoipa::path(
     post,
