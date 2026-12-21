@@ -48,6 +48,9 @@ class FakeEngine:
     memories: dict[str, dict[str, Any]] = field(default_factory=dict)
     seen_message_ids: dict[str, str] = field(default_factory=dict)
     replies: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: True: like engines newer than 0.3.3, superseded memories are left out unless ``include_history``, and marked
+    #: when listed. False: like 0.3.3 and earlier, the list always shows them, unmarked.
+    separates_history: bool = True
     # Hooks: return a Response to override the default behaviour of a request.
     override: Callable[[httpx.Request], Awaitable[httpx.Response | None]] | None = None
     add_summary: dict[str, Any] | None = None
@@ -59,6 +62,13 @@ class FakeEngine:
         mid = str(uuid.uuid4())
         self.memories[mid] = {"id": mid, "content": content, "memory_type": memory_type, "user": user}
         return mid
+
+    def supersede(self, old_id: str, new_id: str) -> None:
+        self.memories[old_id]["lifecycle"] = {
+            "status": "superseded",
+            "superseded_at": "2026-02-05T10:00:00Z",
+            "superseded_by": new_id,
+        }
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -144,6 +154,8 @@ class FakeEngine:
 
     def _list(self, user: str, params: httpx.QueryParams) -> httpx.Response:
         mine = [m for m in self.memories.values() if m["user"] == user]
+        if self.separates_history and params.get("include_history") != "true":
+            mine = [m for m in mine if "lifecycle" not in m]
         if params.get("q"):
             mine = [m for m in mine if params["q"].lower() in m["content"].lower()]
         if params.get("memory_type"):
@@ -158,6 +170,7 @@ class FakeEngine:
                 "importance": 0.5,
                 "confidence": 0.9,
                 "metadata": {},
+                **({"lifecycle": m["lifecycle"]} if self.separates_history and "lifecycle" in m else {}),
             }
             for m in page
         ]

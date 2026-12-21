@@ -51,6 +51,16 @@ async fn mock_lifecycle() {
     supersession_contract::lifecycle(&MockFactStore::new()).await;
 }
 
+#[tokio::test]
+async fn sqlite_lifecycle_filter() {
+    supersession_contract::lifecycle_filter(&sqlite().await).await;
+}
+
+#[tokio::test]
+async fn mock_lifecycle_filter() {
+    supersession_contract::lifecycle_filter(&MockFactStore::new()).await;
+}
+
 /// Fresh database: 0013 is registered and both columns and the index exist.
 #[tokio::test]
 async fn migration_0013_applies_to_a_fresh_database() {

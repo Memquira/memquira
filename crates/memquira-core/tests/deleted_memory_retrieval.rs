@@ -244,6 +244,7 @@ async fn retrieve(engine: &MemoryEngine, user: &str) -> Retrieved {
             limit: 100,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list")
@@ -408,6 +409,7 @@ async fn an_unattributed_fact_from_a_single_message_cites_it() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .unwrap();

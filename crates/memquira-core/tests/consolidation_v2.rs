@@ -175,7 +175,7 @@ async fn search_for(
 }
 
 #[tokio::test]
-async fn legacy_default_never_asks_for_a_v2_decision_and_hides_nothing() {
+async fn legacy_default_never_asks_for_a_v2_decision_and_reads_current_facts_only() {
     let world = World::new();
     let model = Arc::new(llm(vec![candidate("Ravi lives in Pune.", "Ravi")]));
     let engine = MemoryEngine::new(
@@ -189,12 +189,14 @@ async fn legacy_default_never_asks_for_a_v2_decision_and_hides_nothing() {
     world.add(&engine, &world.tenant).await;
     assert!(model.consolidation_inputs().is_empty());
 
-    // A fact carrying invalid_at or superseded_at (e.g. imported) stays visible in legacy mode.
+    // A fact carrying invalid_at or superseded_at (e.g. imported, or superseded while another
+    // configuration was on) is history in legacy mode too.
     let mut fact = world.all_facts(&world.tenant).await.remove(0);
     fact.invalid_at = Some(Utc::now());
     fact.superseded_at = Some(Utc::now());
     world.facts.update_fact(&world.tenant, fact).await.unwrap();
-    assert_eq!(search(&engine, &world.tenant, false).await.len(), 1);
+    assert!(search(&engine, &world.tenant, false).await.is_empty());
+    assert_eq!(search(&engine, &world.tenant, true).await.len(), 1);
 }
 
 #[tokio::test]

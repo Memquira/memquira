@@ -5,6 +5,38 @@ All notable changes to this project are documented in this file. The project fol
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Changed
+
+- `GET /api/v1/users/{user_id}/memories` lists **current** memories only. Superseded and invalidated memories used to
+  be listed without any mark; `include_history=true` lists them, each with a `lifecycle` object (`status`,
+  `superseded_at`, `superseded_by`, `invalid_at`). `include_deleted=true` marks deleted memories the same way
+  (`status: "deleted"`, `deleted_at`), and lists superseded ones only together with `include_history`. Every listed memory also has `recorded_at` and `updated_at`. Pages and cursors
+  count the listed memories only.
+- Search and both context endpoints return current memories only in every configuration. Until now they left
+  superseded memories out only while `MEMQUIRA_RELATED_FACT_MATCHER=semantic` / `semantic_v23` or
+  `MEMQUIRA_CONSOLIDATION_MODE=llm_v2` was on, so turning the setting off showed them as current again.
+  `include_history` works in every configuration too.
+- Python client 0.2.0 (`memquira`): `include_history` for `list_memories` and `iter_memories`, and `lifecycle`,
+  `recorded_at` and `updated_at` on listed memories.
+- `memquira-mcp` 0.2.0: `list_memories` lists current memories and takes `include_history` to list superseded ones too,
+  marked with their `status`. The guidance for forgetting now covers earlier versions. `delete_memory` is unchanged: one
+  call deletes exactly one memory. Needs the Python client 0.2.0.
+
+### Fixed
+
+- A statement that had been superseded could never become current again: after "lives in Lisbon", "lives in Berlin",
+  a new "lives in Lisbon" was discarded as a duplicate of the superseded one, and the memory kept saying Berlin. It is
+  now stored as a new memory and the earlier ones stay as history. An old message delivered again (same `message_id`
+  and `session_id`, episodes on) is recognised and does not undo the correction; see "Opt-in memory update settings" in
+  `docs/configuration.md` for the limits. This applies to the default consolidation mode; `llm_v2` is unchanged.
+- Deleting a memory whose statement had been superseded and made again also withholds the messages of the earlier,
+  identical statements from context and episode search.
+- Superseded memories no longer use up search limits, duplicate checks or the related-memory lookup: with many
+  superseded versions near a query, current memories could be missing from the results, and a correction could miss
+  its target.
+
 ## [0.3.3] - 2026-12-04
 
 ### Fixed

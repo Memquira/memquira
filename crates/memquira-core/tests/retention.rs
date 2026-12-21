@@ -145,6 +145,7 @@ async fn dry_run_counts_old_facts_without_deleting() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");
@@ -181,6 +182,7 @@ async fn apply_soft_deletes_old_facts() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");
@@ -304,6 +306,7 @@ async fn retention_does_not_affect_other_user() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");
@@ -336,6 +339,7 @@ async fn retention_does_not_affect_other_org() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");

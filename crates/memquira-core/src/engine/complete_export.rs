@@ -25,7 +25,8 @@ use super::MemoryEngine;
 use crate::{
     COMPLETE_EXPORT_ATTEMPTS, COMPLETE_EXPORT_MAX_PAGE_SIZE, CompleteExportInput,
     EXPORT_COMPLETE_MODE, EntityExport, Episode, ExportCompleteness, ExportSectionCounts, Fact,
-    FactSearchQuery, MemoryEvent, MemoryEventQuery, PageCursor, TenantContext, UserMemoryExport,
+    FactLifecycle, FactSearchQuery, MemoryEvent, MemoryEventQuery, PageCursor, TenantContext,
+    UserMemoryExport,
 };
 
 #[derive(Debug, PartialEq)]
@@ -111,6 +112,7 @@ impl MemoryEngine {
                     limit: page,
                     cursor: cursor.clone(),
                     include_deleted: input.include_deleted,
+                    lifecycle: FactLifecycle::All,
                 })
                 .await?;
             let more = rows.len() > page;

@@ -316,6 +316,7 @@ def list_spec(
     cursor: str | None,
     memory_type: str | None,
     query: str | None,
+    include_history: bool = False,
 ) -> RequestSpec[MemoryPage]:
     params: dict[str, Any] = {}
     if limit is not None:
@@ -326,6 +327,8 @@ def list_spec(
         params["memory_type"] = memory_type
     if query:
         params["q"] = query
+    if include_history:
+        params["include_history"] = "true"
     return RequestSpec(
         "GET",
         f"/api/v1/users/{segment(user_id, 'user_id')}/memories",

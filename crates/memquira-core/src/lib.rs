@@ -150,7 +150,7 @@ pub use ports::{
     DEFAULT_BACKGROUND_JOB_RUN_LIMIT, DEFAULT_MEMORY_EVENT_LIST_LIMIT,
     DEFAULT_PROVIDER_USAGE_LIMIT, EmbeddingIdentity, EmbeddingProvider, EpisodeStore,
     ExtractionMode, FactClassificationInput, FactExtractionInput, FactExtractionOutput,
-    FactSearchQuery, FactStore, JobLockKey, JobLockRecord, LlmProvider,
+    FactLifecycle, FactSearchQuery, FactStore, JobLockKey, JobLockRecord, LlmProvider,
     MAX_BACKGROUND_JOB_RUN_LIMIT, MAX_MEMORY_EVENT_LIST_LIMIT, MAX_PROVIDER_USAGE_LIMIT,
     MemoryEventQuery, MemoryEventStore, MemoryMessage, MemoryUsageSnapshotQuery,
     MemoryUsageSnapshotQueryResult, MemoryUsageSnapshotStore, MessageRole, OrgMemoryEventQuery,

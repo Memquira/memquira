@@ -168,8 +168,16 @@ pub(crate) fn record_classification_skipped() {
 
 /// Records the time since `started` under `path` / `stage`.
 pub(crate) fn record_stage(path: &'static str, stage: &'static str, started: Instant) {
+    record_stage_duration(path, stage, started.elapsed());
+}
+
+pub(crate) fn record_stage_duration(
+    path: &'static str,
+    stage: &'static str,
+    duration: std::time::Duration,
+) {
     metrics::histogram!(STAGE_DURATION_METRIC, "path" => path, "stage" => stage)
-        .record(started.elapsed().as_secs_f64());
+        .record(duration.as_secs_f64());
 }
 
 /// Facts removed by a failed write's compensation, and removals that failed.

@@ -607,6 +607,7 @@ async fn adding_same_memory_twice_lists_one_memory() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");

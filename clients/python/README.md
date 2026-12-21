@@ -67,7 +67,7 @@ async with AsyncMemquira() as client:
 | `add(user_id, messages, *, session_id, session_timestamp, metadata)` | `POST /api/v1/memories` | `MemoryWrite` |
 | `search(user_id, query, *, limit, memory_types, include_history, retrieval_mode)` | `POST /api/v1/memories/search` | `MemoryRead` |
 | `context(user_id, query, *, token_budget, include_items, packing, exclude_message_ids)` | `POST /api/v1/memories/context` | `MemoryRead` |
-| `list_memories(user_id, *, limit, cursor, memory_type, query)`, `iter_memories(...)` | `GET /api/v1/users/{user_id}/memories` | `MemoryRead` |
+| `list_memories(user_id, *, limit, cursor, memory_type, query, include_history)`, `iter_memories(...)` | `GET /api/v1/users/{user_id}/memories` | `MemoryRead` |
 | `delete(user_id, memory_id)` | `DELETE /api/v1/users/{user_id}/memories/{memory_id}` | `MemoryDelete` |
 | `forget_user(user_id)` | `DELETE /api/v1/users/{user_id}` | `UserDelete` |
 | `version()`, `ready()` | `GET /api/v1/version`, `GET /health/ready` | none |
@@ -78,6 +78,27 @@ server's full JSON in `raw`, so fields added by newer servers are still availabl
 
 `add` runs the server's language model to extract memories, so it takes seconds, not milliseconds. In a chat
 application, store the finished turn after replying, not before.
+
+## Current memories and history
+
+When new information replaces a stored memory, the server keeps the old one as history. `search`, `context` and
+`list_memories` return current memories. `search` and `list_memories` also return the superseded ones with
+`include_history=True`; those have a `lifecycle`, current memories have none:
+
+```python
+for memory in alice.iter_memories(include_history=True):
+    if memory.lifecycle is None:
+        print("current:", memory.content)
+    else:
+        print(f"{memory.lifecycle.status}:", memory.content, "-> replaced by", memory.lifecycle.superseded_by)
+```
+
+A superseded memory has its own id. `delete` removes one memory, so to remove everything a user said about something,
+delete the matching superseded memories too.
+
+Servers up to 0.3.3 ignore `include_history` when listing: they always list superseded memories, without a `lifecycle`.
+Their search and context leave superseded memories out only while the server setting that superseded them is on. A
+hosted service that does not support the option yet refuses it with `BadRequestError`.
 
 ## Messages and safe retries
 

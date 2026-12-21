@@ -30,6 +30,44 @@ pub struct FactFulltextQuery {
     pub memory_types: Option<Vec<MemoryType>>,
     pub query: FulltextQuery,
     pub limit: usize,
+    /// Which facts the limit applies to; the store filters before it ranks and truncates.
+    pub lifecycle: FactLifecycle,
+}
+
+/// Which stored facts a read covers, by whether they are current ([`Fact::is_active`]: neither
+/// superseded nor invalidated). Decided by the row alone, never by the engine's configuration, and
+/// applied by the store before any limit or cursor, so a page or a top-k is never short because
+/// history was removed from it afterwards. Soft-deleted rows are a separate choice
+/// ([`FactSearchQuery::include_deleted`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactLifecycle {
+    /// Every stored row: exports, maintenance and requests that ask for history.
+    #[default]
+    All,
+    /// Current facts only.
+    Current,
+    /// Superseded and invalidated facts only.
+    Historical,
+}
+
+impl FactLifecycle {
+    /// What a request that may ask for history reads.
+    pub fn for_request(include_history: bool) -> Self {
+        if include_history {
+            Self::All
+        } else {
+            Self::Current
+        }
+    }
+
+    pub fn covers(self, fact: &Fact) -> bool {
+        match self {
+            Self::All => true,
+            Self::Current => fact.is_active(),
+            Self::Historical => !fact.is_active(),
+        }
+    }
 }
 
 /// A fact with its full-text relevance; higher is better. Scores are only comparable within one
@@ -65,9 +103,12 @@ pub struct FactSearchQuery {
     pub limit: usize,
     pub cursor: Option<PageCursor>,
     pub include_deleted: bool,
+    #[serde(default)]
+    pub lifecycle: FactLifecycle,
 }
 
 impl FactSearchQuery {
+    /// Every stored, undeleted row of the tenant, history included.
     pub fn new(tenant: TenantContext, limit: usize) -> Self {
         Self {
             tenant,
@@ -76,6 +117,7 @@ impl FactSearchQuery {
             limit,
             cursor: None,
             include_deleted: false,
+            lifecycle: FactLifecycle::All,
         }
     }
 }
@@ -241,6 +283,20 @@ pub trait FactStore: Send + Sync {
     async fn get_fact(&self, tenant: &TenantContext, fact_id: Uuid)
     -> MemquiraResult<Option<Fact>>;
 
+    /// The tenant's live facts among `fact_ids`, in no particular order; an unknown, deleted or
+    /// other tenant's id is absent. The SQL stores read them in batches.
+    async fn get_facts(
+        &self,
+        tenant: &TenantContext,
+        fact_ids: &[Uuid],
+    ) -> MemquiraResult<Vec<Fact>> {
+        let mut facts = Vec::with_capacity(fact_ids.len());
+        for id in fact_ids {
+            facts.extend(self.get_fact(tenant, *id).await?);
+        }
+        Ok(facts)
+    }
+
     /// The tenant's fact with this
     /// id whether or not it is soft-deleted, with its deletion state; `None` when no row of THIS
     /// tenant (organization and user) has the id, so another tenant's row is indistinguishable
@@ -269,8 +325,8 @@ pub trait FactStore: Send + Sync {
 
     async fn search_facts(&self, query: FactSearchQuery) -> MemquiraResult<Vec<Fact>>;
 
-    /// Active facts matching any term of `query`, best first, at most `query.limit`. An empty
-    /// query returns no facts.
+    /// Undeleted facts of `query.lifecycle` matching any term of `query`, best first, at most
+    /// `query.limit`. An empty query returns no facts.
     async fn fulltext_search_facts(
         &self,
         query: FactFulltextQuery,
@@ -363,6 +419,19 @@ pub trait FactStore: Send + Sync {
 
     /// Counts active (non-deleted) facts for one tenant user.
     async fn count_facts_by_user(&self, tenant: &TenantContext) -> MemquiraResult<usize>;
+
+    /// Counts the tenant's superseded and invalidated facts (not deleted): how many hits of a
+    /// search over current facts history can take. The SQL stores count; the default (test
+    /// wrappers) reads them.
+    async fn count_historical_facts(&self, tenant: &TenantContext) -> MemquiraResult<usize> {
+        Ok(self
+            .search_facts(FactSearchQuery {
+                lifecycle: FactLifecycle::Historical,
+                ..FactSearchQuery::new(tenant.clone(), 1_000_000)
+            })
+            .await?
+            .len())
+    }
 
     /// Counts distinct users with at least one active fact in the organization.
     async fn count_users_by_org(&self, org_id: &str) -> MemquiraResult<usize>;

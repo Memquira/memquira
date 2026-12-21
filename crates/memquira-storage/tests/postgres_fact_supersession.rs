@@ -75,6 +75,8 @@ async fn postgres_supersession_contract() {
     supersession_contract::update(&store).await;
     clear(&pool).await;
     supersession_contract::lifecycle(&store).await;
+    clear(&pool).await;
+    supersession_contract::lifecycle_filter(&store).await;
     drop_db(admin, pool, name).await;
 }
 

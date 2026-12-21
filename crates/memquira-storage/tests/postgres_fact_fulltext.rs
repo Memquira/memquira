@@ -93,6 +93,7 @@ async fn contents(store: &PostgresFactStore, text: &str) -> Vec<String> {
             memory_types: None,
             query: FulltextQuery::parse(text),
             limit: 10,
+            lifecycle: Default::default(),
         })
         .await
         .expect("search")
@@ -149,6 +150,7 @@ async fn postgres_fulltext_ranks_updates_and_deletes() {
                     memory_types: None,
                     query: FulltextQuery::parse(hostile),
                     limit: 5,
+                    lifecycle: Default::default(),
                 })
                 .await
                 .is_ok(),
@@ -234,6 +236,7 @@ async fn postgres_tied_scores_order_the_same_across_insert_orders() {
                 memory_types: None,
                 query: FulltextQuery::parse("kiwi"),
                 limit: 3,
+                lifecycle: Default::default(),
             })
             .await
             .unwrap();

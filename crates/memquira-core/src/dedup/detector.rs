@@ -1,6 +1,9 @@
-use memquira_common::MemquiraResult;
+use std::collections::HashSet;
 
-use crate::ports::{FactSearchQuery, FactStore};
+use memquira_common::MemquiraResult;
+use uuid::Uuid;
+
+use crate::ports::{FactLifecycle, FactSearchQuery, FactStore};
 use crate::{CandidateFact, Fact, TenantContext};
 
 use super::value_guard::{DedupValueGuard, ValueConflict, structured_value_compatibility};
@@ -107,7 +110,9 @@ pub fn token_overlap_ratio(left: &str, right: &str) -> f32 {
     intersection as f32 / union as f32
 }
 
-/// Loads active facts for the tenant and candidate memory type for deduplication checks.
+/// Loads the current facts of the tenant and candidate memory type for deduplication checks. A
+/// superseded or invalidated fact is not something the user's memory says now, so it neither makes
+/// a candidate a duplicate nor uses up the limit ([`find_superseded_duplicates`]).
 pub async fn find_existing_facts_for_dedup(
     fact_store: &dyn FactStore,
     tenant: &TenantContext,
@@ -121,8 +126,124 @@ pub async fn find_existing_facts_for_dedup(
             limit: DEDUP_SEARCH_LIMIT,
             cursor: None,
             include_deleted: false,
+            lifecycle: FactLifecycle::Current,
         })
         .await
+}
+
+/// The superseded or invalidated facts `candidate` would duplicate by the text rules: among the
+/// newest [`DEDUP_SEARCH_LIMIT`] of its memory type, and every exact match beyond them. They never
+/// make the candidate a duplicate by themselves; see [`RequestMessages::repeats`].
+pub(crate) async fn find_superseded_duplicates(
+    fact_store: &dyn FactStore,
+    tenant: &TenantContext,
+    candidate: &CandidateFact,
+    guard: DedupValueGuard,
+) -> MemquiraResult<Vec<Fact>> {
+    let mut query = FactSearchQuery {
+        tenant: tenant.clone(),
+        memory_types: Some(vec![candidate.memory_type]),
+        query_text: None,
+        limit: DEDUP_SEARCH_LIMIT,
+        cursor: None,
+        include_deleted: false,
+        lifecycle: FactLifecycle::Historical,
+    };
+    let mut history = fact_store.search_facts(query.clone()).await?;
+    // The stores return one row beyond the limit when there are more.
+    if history.len() > DEDUP_SEARCH_LIMIT {
+        query.query_text = Some(strip_trailing_punctuation(candidate.content.trim()));
+        for fact in fact_store.search_facts(query).await? {
+            if !history.iter().any(|known| known.id == fact.id) {
+                history.push(fact);
+            }
+        }
+    }
+    let normalized = normalize_content(&candidate.content);
+    history.retain(|fact| {
+        normalize_content(&fact.content) == normalized
+            || (token_overlap_ratio(&candidate.content, &fact.content)
+                >= HIGH_SIMILARITY_DUPLICATE_THRESHOLD
+                && (!guard.is_on() || values_agree(candidate, fact)))
+    });
+    Ok(history)
+}
+
+pub(crate) fn values_agree(candidate: &CandidateFact, fact: &Fact) -> bool {
+    structured_value_compatibility(
+        &candidate.content,
+        &candidate.structure,
+        &fact.content,
+        &fact.structure,
+    )
+    .is_ok()
+}
+
+/// The messages of one add request, to tell a message delivered again from a statement made again.
+#[derive(Debug, Clone)]
+pub(crate) struct RequestMessages {
+    /// The client message ids, in order; `None` when a message has none.
+    pub ids: Vec<Option<String>>,
+    /// The message ids an earlier request already delivered in this session, from the stored
+    /// episodes. `None` with episodes off.
+    pub delivered_before: Option<HashSet<String>>,
+}
+
+impl RequestMessages {
+    /// Whether `candidate`, which is worded like the `superseded` facts and no current one, comes
+    /// from a message that was already processed: an old statement delivered again, which must not
+    /// undo what superseded it. Returns the fact it repeats.
+    ///
+    /// With episodes: every message it comes from was delivered before, and those facts cite it.
+    /// Both are needed. Delivered alone is not processed: an earlier attempt can have failed, and
+    /// its retry says the thing for the first time. Cited alone is not the same message: ids are
+    /// unique within a session only, and a fact also cites restatements from other sessions.
+    /// A candidate the model did not attribute can come from any message of the request: it repeats
+    /// a fact that cites one of them, provided all were delivered before.
+    ///
+    /// Without episodes there is no record of deliveries: the candidate must cite exactly the first
+    /// messages of a fact of its own session (a fact's later ids can be another session's).
+    ///
+    /// Whatever cannot be recognised counts as a new statement: an extra version is visible and
+    /// correctable, a dropped statement is not.
+    pub(crate) fn repeats(&self, candidate: &CandidateFact, superseded: &[Fact]) -> Option<Uuid> {
+        let cited = &candidate.structure.source_message_ids;
+        let Some(delivered_before) = &self.delivered_before else {
+            return superseded
+                .iter()
+                .find(|fact| {
+                    !cited.is_empty()
+                        && candidate.structure.session_id == fact.structure.session_id
+                        && fact.structure.source_message_ids.starts_with(cited)
+                })
+                .map(|fact| fact.id);
+        };
+        let sources: Vec<&String> = if cited.is_empty() {
+            self.ids.iter().map(Option::as_ref).collect::<Option<_>>()?
+        } else {
+            cited.iter().collect()
+        };
+        if !sources.iter().all(|id| delivered_before.contains(*id)) {
+            return None;
+        }
+        let citing = |id: &String| {
+            superseded
+                .iter()
+                .find(|fact| fact.structure.source_message_ids.contains(id))
+                .map(|fact| fact.id)
+        };
+        if cited.is_empty() {
+            sources.into_iter().find_map(citing)
+        } else {
+            // Each one, though not necessarily by the same version of the statement.
+            sources
+                .into_iter()
+                .map(citing)
+                .collect::<Option<Vec<_>>>()?
+                .first()
+                .copied()
+        }
+    }
 }
 
 /// Evaluates whether a candidate duplicates an existing fact.

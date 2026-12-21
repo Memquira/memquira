@@ -439,6 +439,7 @@ async fn run(matcher: RelatedFactMatcher, s1: bool, classifier: Classifier) -> T
                 limit: 100,
                 cursor: None,
                 include_deleted: d,
+                lifecycle: Default::default(),
             };
             let all = facts.search_facts(q(true)).await.unwrap();
             deleted += all.len() - facts.search_facts(q(false)).await.unwrap().len();

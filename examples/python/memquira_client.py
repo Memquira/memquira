@@ -194,10 +194,15 @@ class MemquiraClient:
                     seen.append(message_id)
         return {"contexts": contexts, "excluded_message_ids": seen}
 
-    def list_memories(self, user_id: str, *, limit: int = 50, cursor: Optional[str] = None) -> dict[str, Any]:
+    def list_memories(
+        self, user_id: str, *, limit: int = 50, cursor: Optional[str] = None, include_history: bool = False
+    ) -> dict[str, Any]:
+        """Current memories; with include_history also superseded ones, each with a ``lifecycle`` object."""
         params: dict[str, Any] = {"limit": limit}
         if cursor:
             params["cursor"] = cursor
+        if include_history:
+            params["include_history"] = "true"
         return self._request("GET", f"/api/v1/users/{user_id}/memories", params=params)
 
     def delete_memory(self, user_id: str, memory_id: str) -> dict[str, Any]:

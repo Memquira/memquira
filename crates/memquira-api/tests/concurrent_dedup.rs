@@ -518,6 +518,7 @@ async fn active(store: &dyn FactStore, t: &TenantContext) -> Vec<Fact> {
             limit: 1000,
             cursor: None,
             include_deleted: false,
+            lifecycle: Default::default(),
         })
         .await
         .unwrap()

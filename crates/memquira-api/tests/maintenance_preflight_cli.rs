@@ -374,8 +374,17 @@ async fn rg19_rg21_postgres_preflight_is_read_only_and_redacts_the_url() {
         eprintln!("skipping postgres preflight: MEMQUIRA_TEST_POSTGRES_URL not set");
         return;
     };
-    // The disposable server's own database (test-owned): migrated and written by the project.
-    let db_url = url.clone();
+    // A database of its own on the disposable server: the preflight assesses the whole database, and
+    // other suites leave imported facts (legacy UUIDv8 ids, which rightly block it) in the shared one.
+    let admin = memquira_storage::PostgresFactStore::connect(&url)
+        .await
+        .unwrap();
+    let name = format!("memquira_preflight_{}", Uuid::new_v4().simple());
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&admin.pool())
+        .await
+        .unwrap();
+    let db_url = format!("{}/{name}", url.rsplit_once('/').expect("url has a path").0);
     let facts = memquira_storage::PostgresFactStore::connect(&db_url)
         .await
         .unwrap();
@@ -394,10 +403,14 @@ async fn rg19_rg21_postgres_preflight_is_read_only_and_redacts_the_url() {
     ];
     let (code, report, text) = run(&vars, FIRST);
     let (code2, report2, _) = run(&vars, FIRST);
+    sqlx::query(&format!("DROP DATABASE {name} WITH (FORCE)"))
+        .execute(&admin.pool())
+        .await
+        .unwrap();
     assert_eq!(code, 0, "{text}");
     assert_eq!(report["inventory"]["database"]["read_only_verified"], true);
     assert!(report["inventory"]["database"]["incarnation"].is_string());
-    assert!(report["inventory"]["facts"]["total"].as_u64().unwrap() >= 1);
+    assert_eq!(report["inventory"]["facts"]["total"], 1);
     assert_eq!(
         (code2, &report2["inventory"]["fingerprint"]),
         (0, &report["inventory"]["fingerprint"])

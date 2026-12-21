@@ -52,6 +52,7 @@ fn query(text: &str, limit: usize) -> FactFulltextQuery {
         memory_types: None,
         query: FulltextQuery::parse(text),
         limit,
+        lifecycle: Default::default(),
     }
 }
 

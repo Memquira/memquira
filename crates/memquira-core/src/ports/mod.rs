@@ -51,8 +51,8 @@ pub use provider_usage::{
     validate_provider_usage_limit,
 };
 pub use storage::{
-    DedupInsert, FactFulltextQuery, FactSearchQuery, FactStore, OrgUserListQuery, OrgUserSummary,
-    PointPage, PointScope, RetentionPruneResult, ScoredFact, StoredFactState, StoredPoint,
-    VectorIdentityStatus, VectorPointState, VectorRecord, VectorSearchQuery, VectorSearchResult,
-    VectorStore, VectorWriteIntent, point_id_order_key,
+    DedupInsert, FactFulltextQuery, FactLifecycle, FactSearchQuery, FactStore, OrgUserListQuery,
+    OrgUserSummary, PointPage, PointScope, RetentionPruneResult, ScoredFact, StoredFactState,
+    StoredPoint, VectorIdentityStatus, VectorPointState, VectorRecord, VectorSearchQuery,
+    VectorSearchResult, VectorStore, VectorWriteIntent, point_id_order_key,
 };

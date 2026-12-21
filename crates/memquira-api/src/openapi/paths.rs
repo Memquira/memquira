@@ -232,7 +232,10 @@ pub fn memory_context() {}
 )]
 pub fn build_context() {}
 
-/// List memories for a user (forward-only opaque cursor pagination).
+/// List a user's current memories (forward-only opaque cursor pagination).
+///
+/// Superseded and invalidated memories are listed only with `include_history`. Pages and cursors
+/// count the listed memories only.
 #[utoipa::path(
     get,
     path = "/api/v1/users/{user_id}/memories",
@@ -243,7 +246,8 @@ pub fn build_context() {}
         ("q" = Option<String>, Query, description = "Case-insensitive keyword search over content and summary (max 200 chars)"),
         ("limit" = Option<usize>, Query, description = "Maximum results to return"),
         ("cursor" = Option<String>, Query, description = "Opaque pagination cursor from a previous next_cursor"),
-        ("include_deleted" = Option<bool>, Query, description = "Include soft-deleted memories"),
+        ("include_history" = Option<bool>, Query, description = "Also list superseded and invalidated memories, each with a `lifecycle` object (default false)"),
+        ("include_deleted" = Option<bool>, Query, description = "Include soft-deleted memories (superseded ones only together with `include_history`)"),
         ("X-Organization-ID" = String, Header, description = "Organization tenant id", example = "org_123"),
         ("X-Request-ID" = Option<String>, Header, description = "Optional request correlation id"),
     ),

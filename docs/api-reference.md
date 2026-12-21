@@ -91,7 +91,7 @@ Scope: `MemoryRead`.
 | `limit` | integer | Default 10; at most `MEMQUIRA_SEARCH_MAX_LIMIT` |
 | `retrieval_mode` | string | `hybrid`, `semantic`, `fulltext` or `rrf`; default from `MEMQUIRA_SEARCH_STRATEGY` |
 | `filters` | object | e.g. memory types, time range |
-| `include_history` | boolean | Also return superseded and invalidated facts |
+| `include_history` | boolean | Also return superseded and invalidated memories, each with a `lifecycle` object. Default `false`: only current memories, whatever the server's configuration |
 | `user_names` | array | Names the user goes by (kept out of full-text terms) |
 
 ```json
@@ -105,8 +105,39 @@ response; `vector_score` is the raw vector similarity when the vector leg ran.
 
 ### `GET /api/v1/users/{user_id}/memories` — list memories
 
-Scope: `MemoryRead`. Query: `limit`, `cursor`, `memory_type`, `include_deleted`. Returns `memories` and
-`next_cursor`.
+Scope: `MemoryRead`. Returns the user's **current** memories, most recently changed first.
+
+| Query | Notes |
+|---|---|
+| `limit`, `cursor` | Page size, and the `next_cursor` of the previous page. Pass the same filters with every page |
+| `memory_type`, `q` | One type label; a case-insensitive text filter |
+| `include_history` | Also list superseded and invalidated memories (default `false`) |
+| `include_deleted` | Also list soft-deleted memories (default `false`); superseded ones only together with `include_history` |
+
+```json
+{"status": "success", "next_cursor": null,
+ "memories": [
+   {"id": "…", "content": "User lives in Berlin.", "memory_type": "Profile", "confidence": 0.9, "importance": 0.8,
+    "metadata": {}, "recorded_at": "2026-12-01T09:00:00Z", "updated_at": "2026-12-01T09:00:00Z"},
+   {"id": "…", "content": "User lives in Lisbon.", "memory_type": "Profile", "confidence": 0.9, "importance": 0.8,
+    "metadata": {}, "recorded_at": "2026-10-04T09:00:00Z", "updated_at": "2026-12-01T09:00:00Z",
+    "lifecycle": {"status": "superseded", "superseded_at": "2026-12-01T09:00:00Z", "superseded_by": "…"}}]}
+```
+
+A memory without a `lifecycle` object is current. `lifecycle.status` is `superseded` (a later memory replaced it),
+`invalidated` (it stopped being true, `invalid_at`) or `deleted` (`deleted_at`). Pages count the listed memories only,
+so every page before the last is full.
+
+Up to 0.3.3 the list included superseded and invalidated memories without marking them. Pass
+`include_history=true` to keep reading every stored memory, for example to count stored memories.
+
+To check that nothing of a user is left after an erasure, a list is not enough: it never shows the original messages.
+Read `GET /api/v1/users/{user_id}/export?complete=true&include_deleted=true`, whose `completeness.counts` counts every
+memory (superseded and deleted ones included), message and entity. A record of the erasure itself, without any text,
+stays in `memory_events`.
+
+To delete everything the user said about something, look for it with `include_history` too: deleting the current
+memory leaves its superseded versions in the history.
 
 ### `DELETE /api/v1/users/{user_id}/memories/{memory_id}` — delete one memory
 
@@ -114,11 +145,14 @@ Scope: `MemoryDelete`. Soft-deletes the fact and removes its vector. `404 NOT_FO
 this user; deleting an already deleted memory is safe.
 
 With episodes on, the messages the memory was extracted from (its `source_message_ids`, including later messages that
-restated it, and a message whose request to forget it removed the memory) are also withheld from episode search,
+restated it, the messages of earlier, superseded memories with the same text, and a message whose request to forget it
+removed the memory) are also withheld from episode search,
 candidates and `/memories/context`, so the deleted information does not come back through them. Other memories
 extracted from the same message stay searchable. The messages are kept as source data until the user is erased or
 retention removes them, and they remain in the user's export. Messages are linked to a memory by client
-`message_id`: send one with every message.
+`message_id`: send one with every message, and make it unique for the user (a UUID, for example). The link does not
+include the session, so ids that restart in every session (`1`, `2`, …) also withhold the messages with the same ids in
+other sessions.
 
 Deleting a memory is not erasure: the deleted row and its source messages stay stored (and exportable) until the user
 is erased (`DELETE /api/v1/users/{user_id}`) or retention removes them.

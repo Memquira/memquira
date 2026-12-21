@@ -77,8 +77,8 @@ pub use jobs::{
 pub use keyword_search::parse_keyword_query;
 pub use memories::{
     AddMemoryRequest, AddMemoryResponse, DeleteMemoryResponse, ForgetUserResponse,
-    ListMemoriesQuery, ListMemoriesResponse, ListMemoryItemResponse, MemoryItemResponse,
-    MemoryMessageRequest, MemoryOperationSummaryResponse, RetrievalModeRequest,
+    ListMemoriesQuery, ListMemoriesResponse, ListMemoryItemResponse, ListMemoryLifecycleResponse,
+    MemoryItemResponse, MemoryMessageRequest, MemoryOperationSummaryResponse, RetrievalModeRequest,
     SearchMemoryFiltersRequest, SearchMemoryRequest, SearchMemoryResponse,
     SearchMemoryResultResponse, SearchResultLifecycleResponse, parse_memory_type_label,
 };

@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "0.3.3"
+    "version": "0.4.0"
   },
   "paths": {
     "/api/v1/admin/jobs": {
@@ -3604,7 +3604,8 @@
         "tags": [
           "Memories"
         ],
-        "summary": "List memories for a user (forward-only opaque cursor pagination).",
+        "summary": "List a user's current memories (forward-only opaque cursor pagination).",
+        "description": "Superseded and invalidated memories are listed only with `include_history`. Pages and cursors\ncount the listed memories only.",
         "operationId": "list_user_memories",
         "parameters": [
           {
@@ -3654,9 +3655,18 @@
             }
           },
           {
+            "name": "include_history",
+            "in": "query",
+            "description": "Also list superseded and invalidated memories, each with a `lifecycle` object (default false)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "include_deleted",
             "in": "query",
-            "description": "Include soft-deleted memories",
+            "description": "Include soft-deleted memories (superseded ones only together with `include_history`)",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -4879,7 +4889,7 @@
           },
           "include_history": {
             "type": "boolean",
-            "description": "Also use memories superseded by consolidation (`MEMQUIRA_CONSOLIDATION_MODE=llm_v2`), which\nare otherwise left out. No effect in `legacy` mode. Default `false`."
+            "description": "Also use superseded and invalidated memories, marked as no longer current. They are otherwise\nleft out whatever the server's configuration. Default `false`."
           },
           "include_importance": {
             "type": [
@@ -6880,7 +6890,9 @@
           "memory_type",
           "confidence",
           "importance",
-          "metadata"
+          "metadata",
+          "recorded_at",
+          "updated_at"
         ],
         "properties": {
           "confidence": {
@@ -6898,10 +6910,76 @@
             "type": "number",
             "format": "float"
           },
+          "lifecycle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListMemoryLifecycleResponse",
+                "description": "Present only on a memory that is not current (listed with `include_history` or\n`include_deleted`)."
+              }
+            ]
+          },
           "memory_type": {
             "$ref": "#/components/schemas/MemoryTypeResponse"
           },
-          "metadata": {}
+          "metadata": {},
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the memory was stored."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the stored memory last changed, being superseded included. The list is ordered by it,\nnewest first."
+          }
+        }
+      },
+      "ListMemoryLifecycleResponse": {
+        "type": "object",
+        "description": "Why a listed memory is not current.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "deleted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was deleted."
+          },
+          "invalid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it stopped being true in the real world, when known."
+          },
+          "status": {
+            "type": "string",
+            "description": "`superseded` (a later memory replaced it), `invalidated` (it stopped being true) or\n`deleted`. A deleted memory that had been superseded keeps the fields below."
+          },
+          "superseded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When Memquira marked it superseded (bookkeeping time, not an event time)."
+          },
+          "superseded_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The memory that replaced it, when one was stored."
+          }
         }
       },
       "ListOrgUsersResponse": {
@@ -8867,7 +8945,7 @@
           },
           "include_history": {
             "type": "boolean",
-            "description": "Also return memories superseded by consolidation (`MEMQUIRA_CONSOLIDATION_MODE=llm_v2`) or by\na semantic related-fact matcher, which are otherwise left out; each such result carries a\n`lifecycle` object. No effect in `legacy` mode. Default `false`."
+            "description": "Also return superseded and invalidated memories, which are otherwise left out whatever the\nserver's configuration; each such result carries a `lifecycle` object. Default `false`."
           },
           "limit": {
             "type": "integer",

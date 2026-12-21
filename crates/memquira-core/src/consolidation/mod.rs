@@ -27,9 +27,10 @@ use memquira_common::MemquiraResult;
 use uuid::Uuid;
 
 use crate::dedup::normalize_content;
+use crate::lifecycle::{VectorFactSearch, VectorHit};
 use crate::ports::{
-    ConsolidationDecision, ConsolidationOperation, FactFulltextQuery, FactStore, VectorSearchQuery,
-    VectorStore,
+    ConsolidationDecision, ConsolidationOperation, FactFulltextQuery, FactLifecycle, FactStore,
+    VectorSearchQuery, VectorStore,
 };
 use crate::search::FulltextQuery;
 use crate::{CandidateFact, Fact, TenantContext};
@@ -100,28 +101,31 @@ pub async fn gather_related_facts(
     embedding: &[f32],
     config: &ConsolidationConfig,
 ) -> MemquiraResult<Vec<RelatedFact>> {
-    let hits = vector_store
-        .search_vectors(VectorSearchQuery {
-            tenant: tenant.clone(),
-            embedding: embedding.to_vec(),
-            limit: config.candidates.saturating_mul(2).max(1),
-            memory_types: None,
-            metadata_filter: None,
-        })
-        .await?;
+    let found = VectorFactSearch {
+        fact_store,
+        vector_store,
+        floor: None,
+        lifecycle: FactLifecycle::Current,
+        stage_path: None,
+    }
+    .run(VectorSearchQuery {
+        tenant: tenant.clone(),
+        embedding: embedding.to_vec(),
+        limit: config.candidates.saturating_mul(2).max(1),
+        memory_types: None,
+        metadata_filter: None,
+    })
+    .await?;
 
     let mut seen: HashSet<Uuid> = HashSet::new();
     let mut semantic: Vec<RelatedFact> = Vec::new();
-    for hit in hits {
+    for VectorHit { hit, fact } in found.hits {
         if !seen.insert(hit.fact_id) {
             continue;
         }
-        let Some(fact) = fact_store.get_fact(tenant, hit.fact_id).await? else {
+        let Some(fact) = fact else {
             continue;
         };
-        if !fact.is_active() {
-            continue;
-        }
         semantic.push(RelatedFact {
             same_subject: same_subject(candidate, &fact),
             similarity: Some(hit.score),
@@ -150,12 +154,13 @@ pub async fn gather_related_facts(
             memory_types: None,
             query: FulltextQuery::parse_scoped(&candidate.content, &subject_names),
             limit: config.candidates,
+            lifecycle: FactLifecycle::Current,
         })
         .await?;
 
     let mut related = semantic;
     for scored in fulltext {
-        if !scored.fact.is_active() || !seen.insert(scored.fact.id) {
+        if !seen.insert(scored.fact.id) {
             continue;
         }
         related.push(RelatedFact {

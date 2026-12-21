@@ -147,6 +147,68 @@ async def test_deleted_memory_does_not_come_back_through_get_context() -> None:
     assert any("Thursday" in m["content"] for m in listed["memories"])
 
 
+async def test_forgetting_a_memory_with_an_earlier_version() -> None:
+    """A superseded memory is a memory of its own: deleting the current one leaves it, and its id deletes it."""
+    uid = user("history")
+    ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+    cities = [f"Lisbon-{RUN}", f"Berlin-{RUN}"]
+    at = ["2026-01-05T10:00:00Z", "2026-02-05T10:00:00Z"]
+    base = {"org_id": ORG, "user_id": uid, "summary": None, "memory_type": "Profile", "source": "user_message"}
+    facts = [
+        {
+            **base,
+            "id": ids[i],
+            "content": f"The user lives in {cities[i]}.",
+            "confidence": 0.9,
+            "importance": 0.8,
+            "valid_at": None,
+            "invalid_at": None,
+            "recorded_at": at[i],
+            "updated_at": at[i],
+            "metadata": {},
+            "source_message_ids": [f"m{i}"],
+        }
+        for i in range(2)
+    ]
+    facts[0].update(superseded_at=at[1], superseded_by=ids[1])
+    episodes = [
+        {"id": str(uuid.uuid4()), "message_id": f"m{i}", "role": "user", "content": f"I live in {cities[i]}."}
+        | {"recorded_at": at[i], "metadata": {}}
+        for i in range(2)
+    ]
+    export = {"org_id": ORG, "user_id": uid, "exported_at": at[1], "format_version": "memcore.user_export.v2"}
+    r = httpx.post(
+        f"{URL}/api/v1/users/{uid}/import",
+        headers={"Authorization": f"Bearer {KEY}", "X-Organization-ID": str(ORG)},
+        json={"mode": "append", "export": {**export, "facts": facts, "memory_events": [], "episodes": episodes}},
+        timeout=60,
+    )
+    assert r.status_code == 200, r.text
+
+    async with mcp_server(uid) as client:
+        _, everything = await call(client, "list_memories", {"include_history": True})
+        by_city = {c: m for c in cities for m in everything["memories"] if c in m["content"]}
+        assert set(by_city) == set(cities) and everything["count"] == 2
+        _, current = await call(client, "list_memories", {})
+        if "status" in by_city[cities[0]]:  # newer than 0.3.3; earlier servers list both, unmarked
+            assert by_city[cities[0]]["status"] == "superseded"
+            assert [m["id"] for m in current["memories"]] == [by_city[cities[1]]["id"]]
+        else:
+            assert current["count"] == 2
+
+        err, done = await call(client, "delete_memory", {"memory_id": by_city[cities[1]]["id"]})
+        assert not err and done["deleted"]
+        _, left = await call(client, "list_memories", {"include_history": True})
+        assert [m["id"] for m in left["memories"]] == [by_city[cities[0]]["id"]]
+        err, done = await call(client, "delete_memory", {"memory_id": by_city[cities[0]]["id"]})
+        assert not err and done["deleted"]
+        _, left = await call(client, "list_memories", {"include_history": True})
+        _, ctx = await call(client, "get_context", {"query": "Where does the user live?"})
+        _, found = await call(client, "search_memory", {"query": "lives in", "include_history": True})
+    assert left["count"] == 0 and found["count"] == 0
+    assert not any(c in ctx["context"] for c in cities), ctx["context"]
+
+
 async def test_same_request_id_is_stored_once() -> None:
     uid = user("dup")
     async with mcp_server(uid) as client:

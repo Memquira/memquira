@@ -37,9 +37,10 @@ use crate::consolidation::{
 };
 use crate::context_cache_metrics_recorder;
 use crate::dedup::{
-    DedupValueGuard, DeduplicationDecision, EmbeddingDeduplicationConfig, detect_duplicate_guarded,
-    detect_embedding_duplicate_guarded, find_existing_facts_for_dedup,
-    structured_value_compatibility, vector_hit_rejection,
+    DedupValueGuard, DeduplicationDecision, EmbeddingDeduplicationConfig, RequestMessages,
+    detect_duplicate_guarded, find_embedding_duplicates, find_existing_facts_for_dedup,
+    find_superseded_duplicates, normalize_content, structured_value_compatibility,
+    vector_hit_rejection,
 };
 use crate::export::{
     EXPORT_EPISODES_LIMIT, EXPORT_EVENTS_LIMIT, EXPORT_FACTS_LIMIT, UserMemoryExport,
@@ -51,7 +52,7 @@ use crate::import::{
 };
 use crate::importance::{ImportancePolicy, ImportanceScorer};
 use crate::lifecycle::{
-    LifecycleApplyResult, LifecycleContext, RelatedDecision, RelatedFactMatcher,
+    LifecycleApplyResult, LifecycleContext, RelatedDecision, RelatedFactMatcher, VectorFactSearch,
     apply_fact_operation_with_id, apply_invalidate, apply_update_with_content,
     checked_embedding_from, find_related_facts, find_related_facts_semantic_v23_with_floor,
     find_related_facts_semantic_with_floor, guard_related_decision,
@@ -60,11 +61,11 @@ use crate::lifecycle::{
 use crate::pagination::{PageCursor, build_page, parse_optional_cursor};
 use crate::ports::{
     ConsolidationDecision, ConsolidationInput, ConsolidationOperation, EmbeddingProvider,
-    FactClassificationInput, FactExtractionInput, FactFulltextQuery, FactSearchQuery, FactStore,
-    LlmProvider, MemoryEventQuery, MemoryEventStore, MemoryUsageSnapshotQuery,
-    MemoryUsageSnapshotStore, OrgMemoryEventQuery, OrgPlanStore, OrgUserListQuery,
-    ProviderUsageAttributionSlot, ProviderUsageDailyQuery, ProviderUsageQuery, ProviderUsageStore,
-    VectorRecord, VectorStore, VectorWriteIntent, validate_event_date_range,
+    FactClassificationInput, FactExtractionInput, FactFulltextQuery, FactLifecycle,
+    FactSearchQuery, FactStore, LlmProvider, MemoryEventQuery, MemoryEventStore,
+    MemoryUsageSnapshotQuery, MemoryUsageSnapshotStore, OrgMemoryEventQuery, OrgPlanStore,
+    OrgUserListQuery, ProviderUsageAttributionSlot, ProviderUsageDailyQuery, ProviderUsageQuery,
+    ProviderUsageStore, VectorRecord, VectorStore, VectorWriteIntent, validate_event_date_range,
 };
 use crate::ports::{DEFAULT_PROVIDER_USAGE_LIMIT, EntityStore, EpisodeStore, MemoryMessage};
 use crate::privacy::{PiiRedactor, redact_messages_for_extraction};
@@ -624,8 +625,16 @@ impl MemoryEngine {
         // Episodes are stored before extraction, so a failed extraction still leaves the messages;
         // a retry with the same message IDs stores nothing twice. The extraction request below does
         // not depend on this step.
+        let mut request_messages = RequestMessages {
+            ids: input
+                .messages
+                .iter()
+                .map(|message| message.message_id.clone())
+                .collect(),
+            delivered_before: None,
+        };
         if let Some(episodes) = &self.episodes {
-            self.store_episodes(&input, episodes).await?;
+            request_messages.delivered_before = Some(self.store_episodes(&input, episodes).await?);
         }
 
         let messages_for_extraction =
@@ -784,6 +793,34 @@ impl MemoryEngine {
                 continue 'candidates;
             }
 
+            // The user's memory does not say this now, but it did before. A new statement of it
+            // (moving back) is stored as a new fact, and the superseded one stays as history.
+            // The two exceptions are in `superseded_match`.
+            let superseded = find_superseded_duplicates(
+                self.fact_store.as_ref(),
+                &input.tenant,
+                &candidate,
+                self.dedup_value_guard,
+            )
+            .await?;
+            match superseded_match(&journal, &request_messages, &candidate, &superseded).await? {
+                SupersededMatch::NewStatement => {}
+                SupersededMatch::InFlight(other) => {
+                    journal.await_in_flight(other, &mut waits).await?;
+                    continue 'attempt;
+                }
+                SupersededMatch::SameMessage(fact_id) => {
+                    self.discard_repeated_message(
+                        &input.tenant,
+                        fact_id,
+                        FactDiscardReason::DuplicateContent,
+                        &mut summary,
+                    )
+                    .await;
+                    continue 'candidates;
+                }
+            }
+
             let candidate_embedding = timed(
                 "ingest",
                 "fact_embed",
@@ -792,10 +829,7 @@ impl MemoryEngine {
             .await?;
 
             let dedup_started = std::time::Instant::now();
-            if let Some(DeduplicationDecision::Duplicate {
-                existing_fact_id,
-                reason,
-            }) = detect_embedding_duplicate_guarded(
+            let embedding_duplicates = find_embedding_duplicates(
                 self.fact_store.as_ref(),
                 self.vector_store.as_ref(),
                 &input.tenant,
@@ -804,7 +838,11 @@ impl MemoryEngine {
                 &self.embedding_dedup_config,
                 self.dedup_value_guard.is_on().then_some(&candidate),
             )
-            .await?
+            .await?;
+            if let Some(DeduplicationDecision::Duplicate {
+                existing_fact_id,
+                reason,
+            }) = embedding_duplicates.current
             {
                 if let Some(other) = journal.foreign_in_flight(existing_fact_id).await? {
                     journal.await_in_flight(other, &mut waits).await?;
@@ -825,6 +863,30 @@ impl MemoryEngine {
                 )
                 .await;
                 continue 'candidates;
+            }
+            match superseded_match(
+                &journal,
+                &request_messages,
+                &candidate,
+                &embedding_duplicates.superseded,
+            )
+            .await?
+            {
+                SupersededMatch::NewStatement => {}
+                SupersededMatch::InFlight(other) => {
+                    journal.await_in_flight(other, &mut waits).await?;
+                    continue 'attempt;
+                }
+                SupersededMatch::SameMessage(fact_id) => {
+                    self.discard_repeated_message(
+                        &input.tenant,
+                        fact_id,
+                        FactDiscardReason::DuplicateEmbedding,
+                        &mut summary,
+                    )
+                    .await;
+                    continue 'candidates;
+                }
             }
 
             let lookup_started = std::time::Instant::now();
@@ -1015,6 +1077,9 @@ impl MemoryEngine {
             {
                 self.record_restating_messages(&input.tenant, target, &candidate)
                     .await?;
+                if let Some(fact) = self.fact_store.get_fact(&input.tenant, target).await? {
+                    self.cite_earlier_statements(&input.tenant, &fact).await?;
+                }
             }
             let new_fact_id = journal.record_decision(&lifecycle_ctx, &decision).await?;
             let result = timed(
@@ -1183,6 +1248,32 @@ impl MemoryEngine {
         }
 
         Ok(output)
+    }
+
+    /// A message that was already processed arrived again, and what it said has been superseded
+    /// since: nothing changes. Recorded as a no-op on the superseded fact.
+    async fn discard_repeated_message(
+        &self,
+        tenant: &TenantContext,
+        superseded_fact_id: Uuid,
+        reason: FactDiscardReason,
+        summary: &mut MemoryOperationSummary,
+    ) {
+        summary.discard(reason);
+        record_event_best_effort(
+            &self.event_store,
+            tenant,
+            build_noop_event(
+                tenant,
+                &dedup_noop_decision(
+                    superseded_fact_id,
+                    "repeated message of a superseded statement".to_string(),
+                ),
+                &self.audit_provider_name,
+                &self.audit_model_name,
+            ),
+        )
+        .await;
     }
 
     /// A write that fails after some of its candidates were
@@ -1724,7 +1815,11 @@ impl MemoryEngine {
         let limit = normalize_search_limit(input.limit, self.search_max_limit)?;
         let internal_limit = internal_search_limit(limit);
 
-        let mut vector_results = if mode == RetrievalMode::Fulltext {
+        // Every leg selects current facts before its limit is applied, unless history was asked
+        // for, so history never takes the place of a current fact.
+        let lifecycle = FactLifecycle::for_request(options.include_history);
+
+        let vector_hits = if mode == RetrievalMode::Fulltext {
             Vec::new()
         } else {
             let embedding = timed(
@@ -1733,19 +1828,22 @@ impl MemoryEngine {
                 self.embed_search_query(&input.tenant, &input.query),
             )
             .await?;
-            timed(
-                "search",
-                "fact_vector_search",
-                self.vector_store
-                    .search_vectors(crate::ports::VectorSearchQuery {
-                        tenant: input.tenant.clone(),
-                        embedding,
-                        limit: internal_limit,
-                        memory_types: input.memory_types.clone(),
-                        metadata_filter: input.metadata_filter,
-                    }),
-            )
+            VectorFactSearch {
+                fact_store: self.fact_store.as_ref(),
+                vector_store: self.vector_store.as_ref(),
+                floor: None,
+                lifecycle,
+                stage_path: Some("search"),
+            }
+            .run(crate::ports::VectorSearchQuery {
+                tenant: input.tenant.clone(),
+                embedding,
+                limit: internal_limit,
+                memory_types: input.memory_types.clone(),
+                metadata_filter: input.metadata_filter,
+            })
             .await?
+            .hits
         };
 
         // Equal vector scores are common (facts with identical text have identical embeddings)
@@ -1762,18 +1860,15 @@ impl MemoryEngine {
         // keeps its position in the hit order, exactly as orphans always did, so the ranks and
         // fused scores of the accepted hits are unchanged; it contributes nothing else. A SQL
         // error fails the search: Qdrant text is never a fallback.
-        let fetch_started = std::time::Instant::now();
-        let mut vector_facts: HashMap<Uuid, Fact> = HashMap::with_capacity(vector_results.len());
-        for hit in &vector_results {
-            if let Some(fact) = self.fact_store.get_fact(&input.tenant, hit.fact_id).await?
-                && fact.org_id == input.tenant.org_id
-                && fact.user_id == input.tenant.user_id
-            {
-                vector_facts.insert(hit.fact_id, fact);
-            }
-        }
-        record_stage("search", "fact_sql_fetch", fetch_started);
         let merge_started = std::time::Instant::now();
+        let mut vector_facts: HashMap<Uuid, Fact> = HashMap::with_capacity(vector_hits.len());
+        let mut vector_results = Vec::with_capacity(vector_hits.len());
+        for entry in vector_hits {
+            if let Some(fact) = entry.fact {
+                vector_facts.insert(fact.id, fact);
+            }
+            vector_results.push(entry.hit);
+        }
         vector_results.sort_by(|left, right| {
             right
                 .score
@@ -1794,6 +1889,7 @@ impl MemoryEngine {
                         limit: internal_limit,
                         cursor: None,
                         include_deleted: false,
+                        lifecycle,
                     })
                     .await?
             }
@@ -1808,6 +1904,7 @@ impl MemoryEngine {
                         &options.user_names,
                     ),
                     limit: internal_limit,
+                    lifecycle,
                 })
                 .await?
                 .into_iter()
@@ -1883,13 +1980,8 @@ impl MemoryEngine {
             if fact.org_id != input.tenant.org_id || fact.user_id != input.tenant.user_id {
                 continue;
             }
-            // With consolidation v2 on, inactive facts (invalidated or superseded) are
-            // history, left out unless the request asks for it.: the same
-            // with the semantic related-fact matcher, the one legacy-mode path that supersedes.
-            // Legacy mode otherwise never leaves anything out.
-            let history_kept_out =
-                self.consolidation.is_some() || self.related_fact_matcher.is_semantic();
-            if history_kept_out && !options.include_history && !fact.is_active() {
+            // The legs already left history out; this covers a fact superseded between their reads.
+            if !lifecycle.covers(&fact) {
                 continue;
             }
             if !fact.is_active() {
@@ -2088,14 +2180,55 @@ impl MemoryEngine {
             .await
     }
 
-    /// Stores the request's messages as episodes and embeds the eligible ones.
+    /// Before `fact` is deleted: a statement that was superseded and made again is stored as
+    /// several rows, each citing its own messages. The one being deleted takes over the messages of
+    /// the earlier rows with the same text, so that none of them brings the deleted information
+    /// back through episode retrieval. The earlier rows themselves stay as history.
+    async fn cite_earlier_statements(
+        &self,
+        tenant: &TenantContext,
+        fact: &Fact,
+    ) -> MemquiraResult<()> {
+        let text = normalize_content(&fact.content);
+        let subject =
+            |fact: &Fact| crate::lifecycle::canonical_subject(fact.structure.subject.as_deref());
+        let same_statement = |other: &Fact| {
+            other.id != fact.id
+                && normalize_content(&other.content) == text
+                && match (subject(other), subject(fact)) {
+                    (Some(other), Some(this)) => other == this,
+                    _ => true,
+                }
+        };
+        let earlier = self
+            .fact_store
+            .search_facts(FactSearchQuery {
+                lifecycle: FactLifecycle::Historical,
+                ..FactSearchQuery::new(tenant.clone(), HISTORY_READ_LIMIT)
+            })
+            .await?;
+        let message_ids: Vec<String> = earlier
+            .iter()
+            .filter(|other| same_statement(other))
+            .flat_map(|other| other.structure.source_message_ids.iter().cloned())
+            .collect();
+        if message_ids.is_empty() {
+            return Ok(());
+        }
+        self.fact_store
+            .add_fact_source_message_ids(tenant, fact.id, &message_ids)
+            .await
+    }
+
+    /// Stores the request's messages as episodes and embeds the eligible ones. Returns the client
+    /// ids of the messages that were stored already, by an earlier request.
     async fn store_episodes(
         &self,
         input: &AddMemoryInput,
         episodes: &EpisodeComponents,
-    ) -> MemquiraResult<()> {
+    ) -> MemquiraResult<std::collections::HashSet<String>> {
         let now = Utc::now();
-        let batch = input
+        let batch: Vec<Episode> = input
             .messages
             .iter()
             .map(|message| Episode {
@@ -2121,14 +2254,22 @@ impl MemoryEngine {
             .collect();
         // Ingestion inserts the request's episodes atomically and rejects a client
         // message_id that already identifies a different message (409), before any extraction.
-        self.index_episodes(&input.tenant, episodes, batch, true)
+        let offered: std::collections::HashSet<Uuid> =
+            batch.iter().map(|episode| episode.id).collect();
+        let stored = self
+            .index_episodes(&input.tenant, episodes, batch, true)
             .await?;
-        Ok(())
+        // A message stored before keeps its earlier row, so its id is not one of this request's.
+        Ok(stored
+            .into_iter()
+            .filter(|episode| !offered.contains(&episode.id))
+            .filter_map(|episode| episode.message_id)
+            .collect())
     }
 
     /// Inserts episodes (idempotently) and embeds each stored episode that is long enough and not
-    /// embedded yet, including one left unembedded by an earlier failed request. Returns how many
-    /// rows the store returned. `checked` (ingestion) uses the atomic, conflict-checked insert;
+    /// embedded yet, including one left unembedded by an earlier failed request. Returns the rows
+    /// the store returned. `checked` (ingestion) uses the atomic, conflict-checked insert;
     /// import keeps the existing insert.
     async fn index_episodes(
         &self,
@@ -2136,9 +2277,9 @@ impl MemoryEngine {
         episodes: &EpisodeComponents,
         batch: Vec<Episode>,
         checked: bool,
-    ) -> MemquiraResult<usize> {
+    ) -> MemquiraResult<Vec<Episode>> {
         if batch.is_empty() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
         let stored = timed("ingest", "episode_write", async {
             if checked {
@@ -2215,14 +2356,15 @@ impl MemoryEngine {
                     .mark_episodes_embedded(tenant, &embedded)
                     .await?;
             }
-            Ok(stored.len())
+            Ok(())
         }
         .await;
         if checked {
-            counted_write("episode_index", indexed)
+            counted_write("episode_index", indexed)?;
         } else {
-            indexed
+            indexed?;
         }
+        Ok(stored)
     }
 
     pub async fn build_context(
@@ -2417,12 +2559,13 @@ impl MemoryEngine {
         let memories = self
             .fact_store
             .search_facts(FactSearchQuery {
-                tenant: input.tenant,
+                tenant: input.tenant.clone(),
                 memory_types,
                 query_text: input.query_text,
                 limit,
                 cursor,
                 include_deleted: input.include_deleted,
+                lifecycle: FactLifecycle::for_request(input.include_history),
             })
             .await?;
 
@@ -2431,9 +2574,19 @@ impl MemoryEngine {
             last_sort_value: fact.updated_at,
         })?;
 
+        let deleted_at = if input.include_deleted {
+            let ids: Vec<Uuid> = page.items.iter().map(|fact| fact.id).collect();
+            self.fact_store
+                .deleted_fact_times(&input.tenant, &ids)
+                .await?
+        } else {
+            Default::default()
+        };
+
         Ok(ListMemoriesOutput {
             memories: page.items,
             next_cursor: page.next_cursor,
+            deleted_at,
         })
     }
 
@@ -2457,6 +2610,8 @@ impl MemoryEngine {
         };
 
         if !state.deleted {
+            self.cite_earlier_statements(&input.tenant, &state.fact)
+                .await?;
             match self
                 .fact_store
                 .soft_delete_fact(&input.tenant, input.memory_id)
@@ -3341,7 +3496,8 @@ impl MemoryEngine {
                             .collect();
                         let stored = self
                             .index_episodes(&input.tenant, episodes, fresh, false)
-                            .await?;
+                            .await?
+                            .len();
                         (Some(stored), Some(skipped))
                     }
                 };
@@ -3512,6 +3668,7 @@ impl MemoryEngine {
                 limit: EXPORT_FACTS_LIMIT,
                 cursor: None,
                 include_deleted: input.include_deleted,
+                lifecycle: FactLifecycle::All,
             })
             .await?;
         let facts = cap_export_section(facts, EXPORT_FACTS_LIMIT, "facts", &mut truncated);
@@ -3865,6 +4022,36 @@ fn vector_tie_key<'a>(
         ),
         None => (hit.content.as_str(), &[], None, hit.fact_id),
     }
+}
+
+/// Historical facts read when a fact is deleted: far above any real user's history.
+const HISTORY_READ_LIMIT: usize = 100_000;
+
+/// What superseded facts worded like a candidate mean for it, when no current fact is.
+enum SupersededMatch {
+    /// Another request is changing one of them; if it rolls back, that fact is current again and
+    /// the candidate duplicates it.
+    InFlight(Uuid),
+    /// A message that was processed before was delivered again ([`RequestMessages::repeats`]).
+    SameMessage(Uuid),
+    /// The user said it again: a new statement.
+    NewStatement,
+}
+
+async fn superseded_match(
+    journal: &JournalSession<'_>,
+    messages: &RequestMessages,
+    candidate: &crate::CandidateFact,
+    superseded: &[Fact],
+) -> MemquiraResult<SupersededMatch> {
+    for fact in superseded {
+        if let Some(other) = journal.foreign_in_flight(fact.id).await? {
+            return Ok(SupersededMatch::InFlight(other));
+        }
+    }
+    Ok(messages
+        .repeats(candidate, superseded)
+        .map_or(SupersededMatch::NewStatement, SupersededMatch::SameMessage))
 }
 
 /// Provenance for a structured fact the model did not attribute: when the request is one message

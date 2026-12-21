@@ -178,9 +178,23 @@ class Memquira(_ClientCore):
         cursor: str | None = None,
         memory_type: str | None = None,
         query: str | None = None,
+        include_history: bool = False,
     ) -> MemoryPage:
-        """One page of the user's memories. Pass the page's ``next_cursor`` to get the next one."""
-        return self._send(_base.list_spec(user_id, limit=limit, cursor=cursor, memory_type=memory_type, query=query))
+        """One page of the user's current memories. Pass the page's ``next_cursor`` to get the next one.
+
+        ``include_history`` also lists superseded memories, with their ``lifecycle``. A server without this
+        option (0.3.3 and earlier) ignores it: it always lists superseded memories, unmarked.
+        """
+        return self._send(
+            _base.list_spec(
+                user_id,
+                limit=limit,
+                cursor=cursor,
+                memory_type=memory_type,
+                query=query,
+                include_history=include_history,
+            )
+        )
 
     def iter_memories(
         self,
@@ -189,11 +203,19 @@ class Memquira(_ClientCore):
         page_size: int | None = None,
         memory_type: str | None = None,
         query: str | None = None,
+        include_history: bool = False,
     ) -> Iterator[Memory]:
-        """Every memory of the user, fetched page by page."""
+        """Every current memory of the user (with ``include_history``, superseded ones too), fetched page by page."""
         cursor: str | None = None
         while True:
-            page = self.list_memories(user_id, limit=page_size, cursor=cursor, memory_type=memory_type, query=query)
+            page = self.list_memories(
+                user_id,
+                limit=page_size,
+                cursor=cursor,
+                memory_type=memory_type,
+                query=query,
+                include_history=include_history,
+            )
             yield from page.memories
             if not page.next_cursor:
                 return
@@ -289,15 +311,28 @@ class UserMemory:
         cursor: str | None = None,
         memory_type: str | None = None,
         query: str | None = None,
+        include_history: bool = False,
     ) -> MemoryPage:
         return self._client.list_memories(
-            self.user_id, limit=limit, cursor=cursor, memory_type=memory_type, query=query
+            self.user_id,
+            limit=limit,
+            cursor=cursor,
+            memory_type=memory_type,
+            query=query,
+            include_history=include_history,
         )
 
     def iter_memories(
-        self, *, page_size: int | None = None, memory_type: str | None = None, query: str | None = None
+        self,
+        *,
+        page_size: int | None = None,
+        memory_type: str | None = None,
+        query: str | None = None,
+        include_history: bool = False,
     ) -> Iterator[Memory]:
-        return self._client.iter_memories(self.user_id, page_size=page_size, memory_type=memory_type, query=query)
+        return self._client.iter_memories(
+            self.user_id, page_size=page_size, memory_type=memory_type, query=query, include_history=include_history
+        )
 
     def delete(self, memory_id: str) -> bool:
         return self._client.delete(self.user_id, memory_id)
@@ -420,10 +455,18 @@ class AsyncMemquira(_ClientCore):
         cursor: str | None = None,
         memory_type: str | None = None,
         query: str | None = None,
+        include_history: bool = False,
     ) -> MemoryPage:
         """See ``Memquira.list_memories``."""
         return await self._send(
-            _base.list_spec(user_id, limit=limit, cursor=cursor, memory_type=memory_type, query=query)
+            _base.list_spec(
+                user_id,
+                limit=limit,
+                cursor=cursor,
+                memory_type=memory_type,
+                query=query,
+                include_history=include_history,
+            )
         )
 
     async def iter_memories(
@@ -433,12 +476,18 @@ class AsyncMemquira(_ClientCore):
         page_size: int | None = None,
         memory_type: str | None = None,
         query: str | None = None,
+        include_history: bool = False,
     ) -> AsyncIterator[Memory]:
-        """Every memory of the user, fetched page by page (``async for``)."""
+        """See ``Memquira.iter_memories`` (``async for``)."""
         cursor: str | None = None
         while True:
             page = await self.list_memories(
-                user_id, limit=page_size, cursor=cursor, memory_type=memory_type, query=query
+                user_id,
+                limit=page_size,
+                cursor=cursor,
+                memory_type=memory_type,
+                query=query,
+                include_history=include_history,
             )
             for memory in page.memories:
                 yield memory
@@ -531,15 +580,28 @@ class AsyncUserMemory:
         cursor: str | None = None,
         memory_type: str | None = None,
         query: str | None = None,
+        include_history: bool = False,
     ) -> MemoryPage:
         return await self._client.list_memories(
-            self.user_id, limit=limit, cursor=cursor, memory_type=memory_type, query=query
+            self.user_id,
+            limit=limit,
+            cursor=cursor,
+            memory_type=memory_type,
+            query=query,
+            include_history=include_history,
         )
 
     def iter_memories(
-        self, *, page_size: int | None = None, memory_type: str | None = None, query: str | None = None
+        self,
+        *,
+        page_size: int | None = None,
+        memory_type: str | None = None,
+        query: str | None = None,
+        include_history: bool = False,
     ) -> AsyncIterator[Memory]:
-        return self._client.iter_memories(self.user_id, page_size=page_size, memory_type=memory_type, query=query)
+        return self._client.iter_memories(
+            self.user_id, page_size=page_size, memory_type=memory_type, query=query, include_history=include_history
+        )
 
     async def delete(self, memory_id: str) -> bool:
         return await self._client.delete(self.user_id, memory_id)

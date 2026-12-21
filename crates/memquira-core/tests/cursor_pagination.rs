@@ -80,6 +80,7 @@ async fn list_memories_first_page_returns_next_cursor_when_more_exist() {
             limit: 2,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("first page");
@@ -95,6 +96,7 @@ async fn list_memories_first_page_returns_next_cursor_when_more_exist() {
             limit: 2,
             cursor: first.next_cursor,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("second page");
@@ -114,6 +116,7 @@ async fn list_memories_invalid_cursor_returns_validation_error() {
             limit: 10,
             cursor: Some("bad-cursor".to_string()),
             include_deleted: false,
+            include_history: false,
         })
         .await
         .unwrap_err();
@@ -142,6 +145,7 @@ async fn list_memories_pagination_preserves_tenant_isolation() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");

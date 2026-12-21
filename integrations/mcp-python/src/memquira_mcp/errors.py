@@ -6,6 +6,8 @@ from typing import Any
 
 import memquira
 
+from .tools import HistoryNotSupported
+
 # Server messages are shown only for these codes; they describe the request, not the server.
 _SAFE_MESSAGE_STATUSES = {400, 403, 404, 409, 413, 422, 429, 503}
 # 503 codes the server returns before doing any work (pause, closed preview, not ready, admission control).
@@ -32,6 +34,13 @@ def describe(exc: BaseException, *, tool: str, request_id: str | None = None) ->
         server_text = _truncate(exc.message) if exc.message and exc.status_code in _SAFE_MESSAGE_STATUSES else None
         info["message"] = _api_message(exc, server_text, writes)
         info["retryable"] = exc.status_code in {429, 503} or (exc.status_code >= 500 and not writes)
+    elif isinstance(exc, HistoryNotSupported):
+        info["message"] = (
+            "This Memquira server cannot list earlier versions of memories yet. Call list_memories again without "
+            "include_history; search_memory with include_history may still find earlier versions."
+        )
+        info["code"] = "HISTORY_NOT_SUPPORTED"
+        info["retryable"] = False
     elif isinstance(exc, memquira.TransportError):
         if writes:
             info["message"] = (

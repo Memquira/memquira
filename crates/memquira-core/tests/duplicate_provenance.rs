@@ -257,6 +257,7 @@ impl Fixture {
                 limit: 100,
                 cursor: None,
                 include_deleted: false,
+                include_history: false,
             })
             .await
             .expect("list")
@@ -276,6 +277,7 @@ impl Fixture {
                 limit: 100,
                 cursor: None,
                 include_deleted: true,
+                include_history: false,
             })
             .await
             .expect("list")

@@ -1,9 +1,11 @@
 use memquira_common::MemquiraResult;
 
+use crate::lifecycle::VectorFactSearch;
 use crate::observability::{record_dedup_value_guard, record_vector_hit_rejected};
-use crate::ports::{FactStore, VectorSearchQuery, VectorSearchResult, VectorStore};
+use crate::ports::{FactLifecycle, FactStore, VectorSearchQuery, VectorSearchResult, VectorStore};
 use crate::{CandidateFact, Fact, MemoryType, TenantContext};
 
+use super::detector::values_agree;
 use super::value_guard::{ValueConflict, structured_value_compatibility};
 
 use super::types::{DeduplicationDecision, EmbeddingDeduplicationConfig};
@@ -35,9 +37,10 @@ pub(crate) fn vector_hit_rejection(
 ///
 /// Search scores are treated as **cosine similarity** in \[0.0, 1.0\] (higher = more similar).
 /// A match is a duplicate when `score >= similarity_threshold` **and** the
-/// tenant's live SQL fact confirms the hit: an orphaned point (fact absent, soft-deleted or of
-/// another tenant) or a stale one (text changed in SQL) never suppresses a candidate; the next hit
-/// is examined instead. A SQL read error is returned (nothing is suppressed or written).
+/// tenant's current SQL fact confirms the hit: an orphaned point (fact absent, soft-deleted or of
+/// another tenant), a stale one (text changed in SQL) or one of a superseded or invalidated fact
+/// never suppresses a candidate; the next hit is examined instead. A SQL read error is returned
+/// (nothing is suppressed or written).
 pub async fn detect_embedding_duplicate(
     fact_store: &dyn FactStore,
     vector_store: &dyn VectorStore,
@@ -72,25 +75,63 @@ pub async fn detect_embedding_duplicate_guarded(
     config: &EmbeddingDeduplicationConfig,
     guarded: Option<&CandidateFact>,
 ) -> MemquiraResult<Option<DeduplicationDecision>> {
+    Ok(find_embedding_duplicates(
+        fact_store,
+        vector_store,
+        tenant,
+        memory_type,
+        embedding,
+        config,
+        guarded,
+    )
+    .await?
+    .current)
+}
+
+/// The outcome of the embedding rule.
+#[derive(Debug, Default)]
+pub(crate) struct EmbeddingDuplicates {
+    /// The current fact the candidate duplicates.
+    pub current: Option<DeduplicationDecision>,
+    /// Superseded or invalidated facts at or above the threshold (value-compatible with `guarded`
+    /// when given). They never make the candidate a duplicate by themselves
+    /// ([`super::RequestMessages::repeats`]).
+    pub superseded: Vec<Fact>,
+}
+
+pub(crate) async fn find_embedding_duplicates(
+    fact_store: &dyn FactStore,
+    vector_store: &dyn VectorStore,
+    tenant: &TenantContext,
+    memory_type: MemoryType,
+    embedding: &[f32],
+    config: &EmbeddingDeduplicationConfig,
+    guarded: Option<&CandidateFact>,
+) -> MemquiraResult<EmbeddingDuplicates> {
     if !config.enabled {
-        return Ok(None);
+        return Ok(EmbeddingDuplicates::default());
     }
 
-    let results = vector_store
-        .search_vectors(VectorSearchQuery {
-            tenant: tenant.clone(),
-            embedding: embedding.to_vec(),
-            limit: config.search_limit,
-            memory_types: Some(vec![memory_type]),
-            metadata_filter: None,
-        })
-        .await?;
+    let found = VectorFactSearch {
+        fact_store,
+        vector_store,
+        floor: Some(config.similarity_threshold),
+        lifecycle: FactLifecycle::Current,
+        stage_path: None,
+    }
+    .run(VectorSearchQuery {
+        tenant: tenant.clone(),
+        embedding: embedding.to_vec(),
+        limit: config.search_limit,
+        memory_types: Some(vec![memory_type]),
+        metadata_filter: None,
+    })
+    .await?;
+    let mut superseded = found.history;
+    superseded.retain(|fact| guarded.is_none_or(|candidate| values_agree(candidate, fact)));
 
-    for result in results {
-        if result.score < config.similarity_threshold {
-            continue;
-        }
-        let fact = fact_store.get_fact(tenant, result.fact_id).await?;
+    for entry in found.hits {
+        let (result, fact) = (entry.hit, entry.fact);
         if let Some(reason) = vector_hit_rejection(&result, fact.as_ref(), tenant) {
             record_vector_hit_rejected("dedup", reason);
             continue;
@@ -111,14 +152,20 @@ pub async fn detect_embedding_duplicate_guarded(
                 continue;
             }
         }
-        return Ok(Some(DeduplicationDecision::Duplicate {
-            existing_fact_id: result.fact_id,
-            reason: format!(
-                "embedding similarity ({:.2} >= {:.2})",
-                result.score, config.similarity_threshold
-            ),
-        }));
+        return Ok(EmbeddingDuplicates {
+            current: Some(DeduplicationDecision::Duplicate {
+                existing_fact_id: result.fact_id,
+                reason: format!(
+                    "embedding similarity ({:.2} >= {:.2})",
+                    result.score, config.similarity_threshold
+                ),
+            }),
+            superseded,
+        });
     }
 
-    Ok(None)
+    Ok(EmbeddingDuplicates {
+        current: None,
+        superseded,
+    })
 }

@@ -34,8 +34,8 @@ pub struct BuildContextRequest {
     pub reserved_tokens: usize,
     #[serde(default)]
     pub include_metadata: bool,
-    /// Also use memories superseded by consolidation (`MEMQUIRA_CONSOLIDATION_MODE=llm_v2`), which
-    /// are otherwise left out. No effect in `legacy` mode. Default `false`.
+    /// Also use superseded and invalidated memories, marked as no longer current. They are otherwise
+    /// left out whatever the server's configuration. Default `false`.
     #[serde(default)]
     pub include_history: bool,
     /// Output format: `plain_text`, `markdown`, or `json`.
