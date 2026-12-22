@@ -349,3 +349,31 @@ def test_parse_retry_after():
     assert parse_retry_after("-3") == 0.0
     assert parse_retry_after("soon") is None
     assert parse_retry_after("Wed, 18 Nov 2026 10:00:30 GMT", now=1_794_996_000.0) == 30.0
+
+
+def test_list_history_is_opt_in_and_typed(make_client):
+    page = {
+        "status": "success",
+        "memories": [
+            {"id": "f2", "content": "Lives in Berlin", "memory_type": "Profile", "recorded_at": "2026-12-01T00:00:00Z"},
+            {
+                "id": "f1",
+                "content": "Lives in Lisbon",
+                "memory_type": "Profile",
+                "lifecycle": {"status": "superseded", "superseded_at": "2026-12-01T00:00:00Z", "superseded_by": "f2"},
+            },
+        ],
+        "next_cursor": None,
+    }
+    client, rec = make_client([ok(page), ok(page), ok(page)])
+    client.list_memories("alice")
+    assert "include_history" not in str(rec.requests[0].url)
+
+    berlin, lisbon = client.list_memories("alice", include_history=True).memories
+    assert rec.requests[1].url.params["include_history"] == "true"
+    assert berlin.lifecycle is None and berlin.recorded_at == "2026-12-01T00:00:00Z"
+    assert lisbon.lifecycle is not None
+    assert (lisbon.lifecycle.status, lisbon.lifecycle.superseded_by) == ("superseded", "f2")
+
+    assert len(list(client.for_user("alice").iter_memories(include_history=True))) == 2
+    assert rec.requests[2].url.params["include_history"] == "true"

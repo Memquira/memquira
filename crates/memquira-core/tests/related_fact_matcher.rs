@@ -413,6 +413,7 @@ impl World {
             limit: 100,
             cursor: None,
             include_deleted,
+            lifecycle: Default::default(),
         };
         let all = self.facts.search_facts(query(true)).await.unwrap();
         let live = self.facts.search_facts(query(false)).await.unwrap();

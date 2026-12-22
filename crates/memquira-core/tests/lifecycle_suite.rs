@@ -310,6 +310,7 @@ impl World {
                 limit: 200,
                 cursor: None,
                 include_deleted: true,
+                lifecycle: Default::default(),
             })
             .await
             .unwrap()
@@ -327,6 +328,7 @@ impl World {
                 limit: 200,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .unwrap()

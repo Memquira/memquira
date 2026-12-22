@@ -388,6 +388,7 @@ impl Server {
                 limit: 100,
                 cursor: None,
                 include_deleted: false,
+                include_history: false,
             })
             .await
             .expect("list")

@@ -65,9 +65,14 @@ class Memory:
     confidence: float | None
     metadata: Any
     raw: Mapping[str, Any] = field(repr=False, compare=False)
+    #: Set on a listed memory that is not current (``include_history``); ``None`` for a current one.
+    lifecycle: Lifecycle | None = None
+    recorded_at: str | None = None
+    updated_at: str | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Memory:
+        lifecycle = data.get("lifecycle")
         return cls(
             id=str(data["id"]),
             content=str(data.get("content", "")),
@@ -76,6 +81,9 @@ class Memory:
             confidence=_opt_float(data.get("confidence")),
             metadata=data.get("metadata"),
             raw=data,
+            lifecycle=Lifecycle.from_dict(lifecycle) if isinstance(lifecycle, Mapping) else None,
+            recorded_at=data.get("recorded_at"),
+            updated_at=data.get("updated_at"),
         )
 
 
@@ -130,7 +138,7 @@ class AddResult:
 
 @dataclass(frozen=True)
 class Lifecycle:
-    """History state of a search hit, returned with ``include_history=True``."""
+    """Why a search hit or a listed memory is not current, returned with ``include_history=True``."""
 
     status: str
     superseded_at: str | None

@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 keywords = ["mcp", "model-context-protocol", "memory", "ai-agents", "claude-code", "cursor"]
 dependencies = [
-    "memquira>=0.1,<0.2",
+    "memquira>=0.2,<0.3",
     "mcp>=2.3,<3",
     "httpx>=0.25,<1",
 ]

@@ -29,8 +29,7 @@ pub struct BuildContextInput {
     pub format_options: ContextFormatOptions,
     #[serde(default)]
     pub compression_options: ContextCompressionOptions,
-    /// Also use facts invalidated by consolidation v2 (history). Only matters when the
-    /// engine runs `MEMQUIRA_CONSOLIDATION_MODE=llm_v2`.
+    /// Also use superseded and invalidated facts, marked as no longer current.
     #[serde(default)]
     pub include_history: bool,
 }

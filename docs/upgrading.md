@@ -1,5 +1,32 @@
 # Upgrading
 
+## From 0.3.3: current memories by default
+
+No database migration, no configuration change and no re-indexing. What changes is which memories a read returns:
+
+- `GET /api/v1/users/{user_id}/memories` lists current memories only. A client that counts stored memories or
+  shows history must pass `include_history=true`. A client that checks that nothing of a user is left after an erasure
+  should read the complete export instead (see `docs/api-reference.md`). 0.3.3 ignores the parameter and lists
+  everything, so such a client can be changed before the server is upgraded, and should be.
+- Search and context leave superseded and invalidated memories out in every configuration, not only while the setting
+  that superseded them is on.
+
+If nothing was ever superseded or invalidated in your store (the default settings never do it, an import can), every
+read returns the same memories as before.
+
+A memory with any `invalid_at`, a future one included (only an import can set that), counts as not current.
+
+**Clients.** Every released version of the Python client and of `memquira-mcp` keeps working. Listing history needs the
+Python client 0.2.0 and `memquira-mcp` 0.2.0; before them, those lists show current memories only.
+
+**Turning settings off again** is safe: superseded memories stay out of current reads whatever the configuration.
+
+**Going back to a 0.3.3 binary** also works on the same database, but 0.3.3 has the old rules. With the default
+settings it returns superseded memories as current, in search, in context and in the list. If you had
+`MEMQUIRA_RELATED_FACT_MATCHER=semantic_v23` on, keep it on while you run 0.3.3: search and context then leave
+superseded memories out, and only the list shows them. A statement that was superseded and made again is stored as
+several rows; 0.3.3 reads them without error.
+
 ## From 0.2.x: the Memcore → Memquira rename
 
 Releases up to 0.2.x used the engine's earlier name, Memcore, in package names, binaries and configuration. This

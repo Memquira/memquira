@@ -1,7 +1,9 @@
+mod current;
 mod detector;
 mod executor;
 mod types;
 
+pub(crate) use current::{VectorFactSearch, VectorHit};
 pub use detector::{
     EventUpdatePolicy, RelatedDecision, RelatedFactMatcher, canonical_subject, find_related_facts,
     find_related_facts_semantic, find_related_facts_semantic_v23,

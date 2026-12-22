@@ -92,7 +92,7 @@ async def test_remember_stores_with_bound_identity_and_idempotency_key() -> None
     assert message == {"role": "user", "content": "We use PostgreSQL and Axum.", "message_id": data["request_id"]}
     assert request.headers["authorization"] == f"Bearer {API_KEY}"
     assert request.headers["x-organization-id"] == ORG
-    assert request.headers["user-agent"].startswith("memquira-mcp/0.1.1 memquira-python/")
+    assert request.headers["user-agent"].startswith("memquira-mcp/0.2.0 memquira-python/")
 
 
 async def test_remember_retry_with_same_request_id_is_not_stored_twice() -> None:
@@ -269,6 +269,96 @@ async def test_list_memories_paginates_with_filters() -> None:
     assert engine.requests[2].url.params["q"] == "note 4"
 
 
+def moved(engine: FakeEngine) -> tuple[str, str, str]:
+    """Lisbon, replaced by Berlin, and an unrelated memory."""
+    lisbon = engine.store("The user lives in Lisbon.")
+    berlin = engine.store("The user lives in Berlin.")
+    engine.supersede(lisbon, berlin)
+    return lisbon, berlin, engine.store("The user likes tea.")
+
+
+async def test_list_memories_shows_current_memories_and_history_on_request() -> None:
+    engine = FakeEngine()
+    lisbon, berlin, tea = moved(engine)
+    async with connect(engine) as client:
+        current = (await client.call_tool("list_memories", {})).structured_content
+        off = (await client.call_tool("list_memories", {"include_history": False})).structured_content
+        full = (await client.call_tool("list_memories", {"include_history": True})).structured_content
+        first = (await client.call_tool("list_memories", {"include_history": True, "limit": 2})).structured_content
+        rest = (
+            await client.call_tool(
+                "list_memories", {"include_history": True, "limit": 2, "cursor": first["next_cursor"]}
+            )
+        ).structured_content
+    assert [m["id"] for m in current["memories"]] == [m["id"] for m in off["memories"]] == [berlin, tea]
+    assert {m["id"] for m in full["memories"]} == {lisbon, berlin, tea}
+    old = next(m for m in full["memories"] if m["id"] == lisbon)
+    assert (old["status"], old["superseded_by"]) == ("superseded", berlin)
+    assert all("status" not in m for m in full["memories"] if m["id"] != lisbon)
+    assert [m["id"] for m in first["memories"] + rest["memories"]] == [lisbon, berlin, tea]
+    # The default sends no parameter: a hosted API that does not know it yet would refuse the call.
+    sent = [r.url.params.get("include_history") for r in engine.requests]
+    assert sent == [None, None, "true", "true", "true"]
+
+
+async def test_list_memories_on_a_server_that_does_not_mark_history() -> None:
+    engine = FakeEngine(separates_history=False)
+    lisbon, berlin, tea = moved(engine)
+    async with connect(engine) as client:
+        for args in ({}, {"include_history": True}):
+            data = (await client.call_tool("list_memories", args)).structured_content
+            assert {m["id"] for m in data["memories"]} == {lisbon, berlin, tea}
+            assert all("status" not in m for m in data["memories"])
+
+
+async def test_a_hosted_service_that_refuses_include_history_is_explained() -> None:
+    engine = FakeEngine()
+    moved(engine)
+
+    async def strict(request: httpx.Request) -> httpx.Response | None:
+        if "include_history" in request.url.params:
+            return error_response(400, "VALIDATION_ERROR", "query: not supported by the hosted API: include_history")
+        if request.url.params.get("limit") == "50":
+            return error_response(400, "VALIDATION_ERROR", "cursor: invalid")
+        return None
+
+    engine.override = strict
+    async with connect(engine) as client:
+        refused = await client.call_tool("list_memories", {"include_history": True})
+        plain = await client.call_tool("list_memories", {})
+        other = await client.call_tool("list_memories", {"limit": 50})
+    error = payload(refused)["error"]
+    assert refused.is_error and error["code"] == "HISTORY_NOT_SUPPORTED" and not error["retryable"]
+    assert "without include_history" in error["message"]
+    assert not plain.is_error and payload(plain)["count"] == 2
+    assert payload(other)["error"]["code"] == "VALIDATION_ERROR"  # any other refusal is passed on as it is
+
+
+async def test_forgetting_deletes_exactly_the_ids_given_and_says_earlier_versions_stay() -> None:
+    engine = FakeEngine()
+    lisbon, berlin, tea = moved(engine)
+    async with connect(engine) as client:
+        done = (await client.call_tool("delete_memory", {"memory_id": berlin})).structured_content
+        assert done["deleted"] and "include_history" in done["message"]
+        # One call, one memory: the earlier version is still there, and is found and deleted by its own id.
+        assert set(engine.memories) == {lisbon, tea}
+        left = (await client.call_tool("list_memories", {"include_history": True})).structured_content
+        assert [m["id"] for m in left["memories"]] == [lisbon, tea]
+        assert (await client.call_tool("delete_memory", {"memory_id": lisbon})).structured_content["deleted"]
+    assert set(engine.memories) == {tea}
+    deletes = [r.url.path.rsplit("/", 1)[1] for r in engine.requests if r.method == "DELETE"]
+    assert deletes == [berlin, lisbon]
+
+
+async def test_forgetting_guidance_covers_history_without_a_bulk_delete() -> None:
+    async with connect(FakeEngine()) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+    assert "include_history" in INSTRUCTIONS[:512] and "include_history" in str(tools["delete_memory"].description)
+    assert "exactly one memory" in str(tools["delete_memory"].description)
+    assert set(tools["delete_memory"].input_schema["properties"]) == {"memory_id"}
+    assert "current" in str(tools["list_memories"].description)
+
+
 async def test_delete_one_memory_and_deleted_memory_is_gone() -> None:
     engine = FakeEngine()
     mid = engine.store("Delete me.")
@@ -318,6 +408,8 @@ async def test_delete_cannot_reach_another_users_memory() -> None:
         ("search_memory", {"query": "x", "memory_types": ["Secrets"]}, "must be one of"),
         ("search_memory", {"query": "x", "memory_types": ["Profile", "Profile"]}, "must not repeat"),
         ("search_memory", {"query": "x", "include_history": "yes"}, "true or false"),
+        ("list_memories", {"include_history": "true"}, "true or false"),
+        ("delete_memory", {"memory_id": "0" * 8, "include_history": True}, "unknown argument"),
         ("get_context", {"query": "x", "token_budget": 99999}, "at most 1500"),
         ("list_memories", {"cursor": "c" * 600}, "at most 512"),
     ],

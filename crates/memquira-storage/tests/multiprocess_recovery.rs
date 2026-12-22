@@ -563,6 +563,7 @@ impl Scenario {
                 limit: 1000,
                 cursor: None,
                 include_deleted,
+                lifecycle: Default::default(),
             };
             let all = facts.search_facts(query(true)).await.unwrap();
             let live = facts.search_facts(query(false)).await.unwrap();

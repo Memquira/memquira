@@ -13,7 +13,8 @@ use crate::sqlite::conversions::{
 };
 use memquira_core::ports::FactSearchQuery;
 use memquira_core::ports::{
-    DedupInsert, FactFulltextQuery, FactStore, RetentionPruneResult, ScoredFact, StoredFactState,
+    DedupInsert, FactFulltextQuery, FactLifecycle, FactStore, RetentionPruneResult, ScoredFact,
+    StoredFactState,
 };
 
 fn storage_error(context: impl Into<String>, error: impl std::fmt::Display) -> MemquiraError {
@@ -96,6 +97,30 @@ fn parse_row(row: &sqlx::sqlite::SqliteRow) -> MemquiraResult<Fact> {
         .map(|id| Uuid::parse_str(&id).map_err(|error| storage_error("row superseded_by", error)))
         .transpose()?;
     Ok(fact)
+}
+
+/// Fact ids per batched read.
+const FACT_READ_CHUNK: usize = 500;
+
+/// `Fact::is_active` in SQL. `prefix` qualifies the columns ("" or "f.").
+fn push_lifecycle_filter(
+    builder: &mut QueryBuilder<Sqlite>,
+    prefix: &'static str,
+    lifecycle: FactLifecycle,
+) {
+    match lifecycle {
+        FactLifecycle::All => {}
+        FactLifecycle::Current => {
+            builder.push(format!(
+                " AND {prefix}superseded_at IS NULL AND {prefix}invalid_at IS NULL"
+            ));
+        }
+        FactLifecycle::Historical => {
+            builder.push(format!(
+                " AND ({prefix}superseded_at IS NOT NULL OR {prefix}invalid_at IS NOT NULL)"
+            ));
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -401,6 +426,37 @@ impl FactStore for SqliteFactStore {
         self.fetch_fact_row(tenant, fact_id, false).await
     }
 
+    async fn get_facts(
+        &self,
+        tenant: &TenantContext,
+        fact_ids: &[Uuid],
+    ) -> MemquiraResult<Vec<Fact>> {
+        let mut facts = Vec::with_capacity(fact_ids.len());
+        for chunk in fact_ids.chunks(FACT_READ_CHUNK) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
+                "SELECT id, org_id, user_id, memory_type, content, summary, source, confidence, importance, valid_at, invalid_at, recorded_at, updated_at, metadata, subject, event_time_start, event_time_end, event_time_granularity, event_time_text, observed_at, session_id, source_message_ids, superseded_at, superseded_by FROM facts WHERE org_id = ",
+            );
+            builder.push_bind(&tenant.org_id);
+            builder.push(" AND user_id = ");
+            builder.push_bind(&tenant.user_id);
+            builder.push(" AND deleted_at IS NULL AND id IN (");
+            let mut separated = builder.separated(", ");
+            for id in chunk {
+                separated.push_bind(id.to_string());
+            }
+            separated.push_unseparated(")");
+            let rows = builder
+                .build()
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|error| storage_error("failed to fetch facts", error))?;
+            for row in &rows {
+                facts.push(parse_row(row)?);
+            }
+        }
+        Ok(facts)
+    }
+
     async fn get_fact_including_deleted(
         &self,
         tenant: &TenantContext,
@@ -476,6 +532,7 @@ impl FactStore for SqliteFactStore {
         if !query.include_deleted {
             builder.push(" AND deleted_at IS NULL");
         }
+        push_lifecycle_filter(&mut builder, "", query.lifecycle);
 
         if let Some(memory_types) = &query.memory_types
             && !memory_types.is_empty()
@@ -535,6 +592,7 @@ impl FactStore for SqliteFactStore {
         builder.push(" AND f.user_id = ");
         builder.push_bind(&query.tenant.user_id);
         builder.push(" AND f.deleted_at IS NULL");
+        push_lifecycle_filter(&mut builder, "f.", query.lifecycle);
         if let Some(memory_types) = &query.memory_types
             && !memory_types.is_empty()
         {
@@ -859,6 +917,19 @@ impl FactStore for SqliteFactStore {
         Ok(count as usize)
     }
 
+    async fn count_historical_facts(&self, tenant: &TenantContext) -> MemquiraResult<usize> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM facts WHERE org_id = ? AND user_id = ? AND deleted_at IS NULL \
+             AND (superseded_at IS NOT NULL OR invalid_at IS NOT NULL)",
+        )
+        .bind(&tenant.org_id)
+        .bind(&tenant.user_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|error| storage_error("failed to count historical facts", error))?;
+        Ok(count as usize)
+    }
+
     async fn count_users_by_org(&self, org_id: &str) -> MemquiraResult<usize> {
         let row = sqlx::query(
             "SELECT COUNT(DISTINCT user_id) as count FROM facts WHERE org_id = ? AND deleted_at IS NULL",
@@ -1109,6 +1180,7 @@ mod tests {
                 limit: 10,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search should succeed");
@@ -1145,6 +1217,7 @@ mod tests {
                 limit: 10,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search");
@@ -1196,6 +1269,7 @@ mod tests {
                 limit: 10,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search should succeed");
@@ -1300,6 +1374,7 @@ mod tests {
                 limit: 10,
                 cursor: None,
                 include_deleted: true,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search should succeed");

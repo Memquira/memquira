@@ -142,6 +142,7 @@ async fn import_replace_removes_previous_user_facts() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");
@@ -494,6 +495,7 @@ async fn dry_run_does_not_insert_facts() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");
@@ -546,6 +548,7 @@ async fn dry_run_replace_mode_does_not_delete_existing_facts() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");
@@ -594,6 +597,7 @@ async fn dry_run_does_not_create_vectors() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");

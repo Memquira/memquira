@@ -577,6 +577,7 @@ impl World {
                 limit: 1000,
                 cursor: None,
                 include_deleted,
+                lifecycle: Default::default(),
             })
             .await
             .unwrap()
@@ -1476,4 +1477,73 @@ async fn t25_recovery_status_distinguishes_idle_recovering_and_stalled() {
     );
     request.abort();
     let _ = request.await;
+}
+
+/// A statement that another request is superseding right now, stated again meanwhile. The second
+/// request waits for the first: whether the supersession commits or is rolled back, exactly one
+/// current value is left.
+#[tokio::test]
+async fn t26_restating_a_fact_while_its_supersession_is_in_flight() {
+    for commits in [false, true] {
+        let w = World::with(Options {
+            matcher: RelatedFactMatcher::SemanticV23,
+            ..Options::default()
+        });
+        let lisbon = seed(&w, tenant(), LISBON).await;
+        w.llm
+            .update_target
+            .lock()
+            .unwrap()
+            .insert(PORTO.to_string(), lisbon.id);
+        *w.llm.hold_on.lock().unwrap() = Some(B.to_string());
+        w.queue(&[PORTO, B]);
+        let first = tokio::spawn(add_with(w.engine.clone(), tenant()));
+        w.llm.reached.notified().await;
+        assert_eq!(
+            w.active().await,
+            vec![PORTO.to_string()],
+            "superseded, not committed"
+        );
+        let porto = w
+            .rows(&tenant(), false)
+            .await
+            .into_iter()
+            .find(|fact| fact.content == PORTO)
+            .unwrap();
+        w.llm
+            .update_target
+            .lock()
+            .unwrap()
+            .insert(LISBON.to_string(), porto.id);
+
+        w.queue(&[LISBON]);
+        let second = tokio::spawn(add_with(w.engine.clone(), tenant()));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!second.is_finished(), "waits for the first request");
+
+        if commits {
+            *w.llm.hold_on.lock().unwrap() = None;
+            w.llm.release.notify_one();
+            first.await.unwrap().unwrap();
+            let output = second.await.unwrap().unwrap();
+            assert_eq!((output.added, output.invalidated), (1, 1), "moved back");
+            assert_eq!(w.active().await, vec![LISBON.to_string(), B.to_string()]);
+            assert_eq!(w.rows(&tenant(), false).await.len(), 4);
+        } else {
+            first.abort();
+            let _ = first.await;
+            let output = second.await.unwrap().unwrap();
+            assert_eq!(
+                (output.added, output.noop),
+                (0, 1),
+                "a duplicate of the restored fact"
+            );
+            assert_eq!(w.active().await, vec![LISBON.to_string()]);
+            let rows = w.rows(&tenant(), false).await;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].id, lisbon.id);
+        }
+        w.wait_journal_empty().await;
+        w.assert_consistent(&tenant()).await;
+    }
 }

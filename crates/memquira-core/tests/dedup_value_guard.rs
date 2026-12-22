@@ -274,6 +274,7 @@ impl World {
                 limit: 100,
                 cursor: None,
                 include_deleted: true,
+                lifecycle: Default::default(),
             })
             .await
             .unwrap()

@@ -591,6 +591,7 @@ async fn list_memories_returns_tenant_scoped_facts() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");
@@ -607,6 +608,7 @@ async fn list_memories_returns_tenant_scoped_facts() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");
@@ -666,6 +668,7 @@ async fn delete_memory_soft_deletes_fact_and_removes_vector() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");
@@ -775,6 +778,7 @@ async fn forget_user_removes_facts_and_vectors_for_tenant_only() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");
@@ -788,6 +792,7 @@ async fn forget_user_removes_facts_and_vectors_for_tenant_only() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");
@@ -843,6 +848,7 @@ async fn noop_operation_does_not_insert_fact() {
             limit: 20,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list should succeed");

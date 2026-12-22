@@ -276,6 +276,7 @@ impl FactStore for MockFactStore {
         let mut results: Vec<Fact> = facts
             .values()
             .filter(|fact| fact_matches_tenant(fact, &query.tenant))
+            .filter(|fact| query.lifecycle.covers(fact))
             .filter(|fact| {
                 if query.include_deleted {
                     true
@@ -330,6 +331,7 @@ impl FactStore for MockFactStore {
         let mut results: Vec<ScoredFact> = facts
             .values()
             .filter(|fact| fact_matches_tenant(fact, &query.tenant))
+            .filter(|fact| query.lifecycle.covers(fact))
             .filter(|fact| !deleted.contains(&fact.id))
             .filter(|fact| {
                 query
@@ -1602,6 +1604,7 @@ mod tests {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            lifecycle: Default::default(),
         };
 
         let results = store
@@ -1632,6 +1635,7 @@ mod tests {
                 limit: 10,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search");
@@ -1655,6 +1659,7 @@ mod tests {
                 limit: 10,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search");
@@ -1689,6 +1694,7 @@ mod tests {
                 limit: 10,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search");

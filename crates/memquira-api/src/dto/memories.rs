@@ -400,9 +400,8 @@ pub struct SearchMemoryRequest {
     /// in the query are. Ignored by the vector leg and by `hybrid`.
     #[serde(default)]
     pub user_names: Vec<String>,
-    /// Also return memories superseded by consolidation (`MEMQUIRA_CONSOLIDATION_MODE=llm_v2`) or by
-    /// a semantic related-fact matcher, which are otherwise left out; each such result carries a
-    /// `lifecycle` object. No effect in `legacy` mode. Default `false`.
+    /// Also return superseded and invalidated memories, which are otherwise left out whatever the
+    /// server's configuration; each such result carries a `lifecycle` object. Default `false`.
     #[serde(default)]
     pub include_history: bool,
 }
@@ -497,6 +496,8 @@ pub struct ListMemoriesQuery {
     pub cursor: Option<String>,
     #[serde(default)]
     pub include_deleted: bool,
+    #[serde(default)]
+    pub include_history: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -514,6 +515,35 @@ pub struct ListMemoryItemResponse {
     pub confidence: f32,
     pub importance: f32,
     pub metadata: Value,
+    /// When the memory was stored.
+    pub recorded_at: chrono::DateTime<chrono::Utc>,
+    /// When the stored memory last changed, being superseded included. The list is ordered by it,
+    /// newest first.
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+    /// Present only on a memory that is not current (listed with `include_history` or
+    /// `include_deleted`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lifecycle: Option<ListMemoryLifecycleResponse>,
+}
+
+/// Why a listed memory is not current.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ListMemoryLifecycleResponse {
+    /// `superseded` (a later memory replaced it), `invalidated` (it stopped being true) or
+    /// `deleted`. A deleted memory that had been superseded keeps the fields below.
+    pub status: &'static str,
+    /// When Memquira marked it superseded (bookkeeping time, not an event time).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub superseded_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// The memory that replaced it, when one was stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<Uuid>,
+    /// When it stopped being true in the real world, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invalid_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// When it was deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl From<ListMemoriesOutput> for ListMemoriesResponse {
@@ -523,15 +553,26 @@ impl From<ListMemoriesOutput> for ListMemoriesResponse {
             memories: output
                 .memories
                 .iter()
-                .map(ListMemoryItemResponse::from)
+                .map(|fact| {
+                    ListMemoryItemResponse::new(fact, output.deleted_at.get(&fact.id).copied())
+                })
                 .collect(),
             next_cursor: output.next_cursor,
         }
     }
 }
 
-impl From<&Fact> for ListMemoryItemResponse {
-    fn from(fact: &Fact) -> Self {
+impl ListMemoryItemResponse {
+    fn new(fact: &Fact, deleted_at: Option<chrono::DateTime<chrono::Utc>>) -> Self {
+        let status = if deleted_at.is_some() {
+            Some("deleted")
+        } else if fact.superseded_at.is_some() {
+            Some("superseded")
+        } else if fact.invalid_at.is_some() {
+            Some("invalidated")
+        } else {
+            None
+        };
         Self {
             id: fact.id,
             content: fact.content.clone(),
@@ -539,6 +580,15 @@ impl From<&Fact> for ListMemoryItemResponse {
             confidence: fact.confidence,
             importance: fact.importance,
             metadata: fact.metadata.clone(),
+            recorded_at: fact.recorded_at,
+            updated_at: fact.updated_at,
+            lifecycle: status.map(|status| ListMemoryLifecycleResponse {
+                status,
+                superseded_at: fact.superseded_at,
+                superseded_by: fact.superseded_by,
+                invalid_at: fact.invalid_at,
+                deleted_at,
+            }),
         }
     }
 }

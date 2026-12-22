@@ -147,6 +147,7 @@ pub async fn list_user_memories(
             limit: query.limit,
             cursor: query.cursor,
             include_deleted: query.include_deleted,
+            include_history: query.include_history,
         })
         .await?;
 

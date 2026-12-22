@@ -155,6 +155,7 @@ async fn run(
             limit: 100,
             cursor: None,
             include_deleted: false,
+            lifecycle: Default::default(),
         })
         .await
         .unwrap()

@@ -3,12 +3,14 @@ use uuid::Uuid;
 
 use crate::consolidation::{DEFAULT_CONSOLIDATION_SIMILARITY_FLOOR, normalized_subject};
 use crate::dedup::vector_hit_rejection;
-use crate::ports::{FactSearchQuery, FactStore, VectorSearchQuery, VectorStore};
+use crate::ports::{FactLifecycle, FactSearchQuery, FactStore, VectorSearchQuery, VectorStore};
 use crate::{CandidateFact, Fact, FactOperation, FactOperationDecision, MemoryType, TenantContext};
 
+use super::current::{VectorFactSearch, VectorHit};
 use super::types::RELATED_FACTS_SEARCH_LIMIT;
 
-/// Finds existing facts that may conflict with a candidate using simple fact-store search.
+/// Finds current facts that may conflict with a candidate using simple fact-store search. History
+/// is never offered: a decision must not overwrite or delete it.
 pub async fn find_related_facts(
     fact_store: &dyn FactStore,
     tenant: &TenantContext,
@@ -22,6 +24,7 @@ pub async fn find_related_facts(
             limit: RELATED_FACTS_SEARCH_LIMIT,
             cursor: None,
             include_deleted: false,
+            lifecycle: FactLifecycle::Current,
         })
         .await
 }
@@ -42,8 +45,7 @@ pub enum RelatedFactMatcher {
 }
 
 impl RelatedFactMatcher {
-    /// Both semantic matchers: decisions go through the history-keeping guard, and search leaves
-    /// superseded facts out unless a request asks for history.
+    /// Both semantic matchers: decisions go through the history-keeping guard.
     pub fn is_semantic(self) -> bool {
         matches!(self, Self::Semantic | Self::SemanticV23)
     }
@@ -159,24 +161,29 @@ pub async fn find_related_facts_semantic_with_floor(
     embedding: &[f32],
     floor: f32,
 ) -> MemquiraResult<Vec<Fact>> {
-    let hits = vector_store
-        .search_vectors(VectorSearchQuery {
-            tenant: tenant.clone(),
-            embedding: embedding.to_vec(),
-            limit: RELATED_FACTS_SEARCH_LIMIT.saturating_mul(2),
-            memory_types: Some(vec![candidate.memory_type]),
-            metadata_filter: None,
-        })
-        .await?;
+    let found = VectorFactSearch {
+        fact_store,
+        vector_store,
+        floor: Some(floor),
+        lifecycle: FactLifecycle::Current,
+        stage_path: None,
+    }
+    .run(VectorSearchQuery {
+        tenant: tenant.clone(),
+        embedding: embedding.to_vec(),
+        limit: RELATED_FACTS_SEARCH_LIMIT.saturating_mul(2),
+        memory_types: Some(vec![candidate.memory_type]),
+        metadata_filter: None,
+    })
+    .await?;
     let mut related: Vec<Fact> = Vec::new();
-    for hit in hits {
+    for VectorHit { hit, fact } in found.hits {
         if related.len() == RELATED_FACTS_SEARCH_LIMIT {
             break;
         }
-        if hit.score < floor || related.iter().any(|fact| fact.id == hit.fact_id) {
+        if related.iter().any(|fact| fact.id == hit.fact_id) {
             continue;
         }
-        let fact = fact_store.get_fact(tenant, hit.fact_id).await?;
         if vector_hit_rejection(&hit, fact.as_ref(), tenant).is_some() {
             continue;
         }
@@ -234,24 +241,29 @@ pub async fn find_related_facts_semantic_v23_with_floor(
     embedding: &[f32],
     floor: f32,
 ) -> MemquiraResult<Vec<Fact>> {
-    let hits = vector_store
-        .search_vectors(VectorSearchQuery {
-            tenant: tenant.clone(),
-            embedding: embedding.to_vec(),
-            limit: RELATED_FACTS_SEARCH_LIMIT.saturating_mul(2),
-            memory_types: None,
-            metadata_filter: None,
-        })
-        .await?;
+    let found = VectorFactSearch {
+        fact_store,
+        vector_store,
+        floor: Some(floor),
+        lifecycle: FactLifecycle::Current,
+        stage_path: None,
+    }
+    .run(VectorSearchQuery {
+        tenant: tenant.clone(),
+        embedding: embedding.to_vec(),
+        limit: RELATED_FACTS_SEARCH_LIMIT.saturating_mul(2),
+        memory_types: None,
+        metadata_filter: None,
+    })
+    .await?;
     let mut related: Vec<Fact> = Vec::new();
-    for hit in hits {
+    for VectorHit { hit, fact } in found.hits {
         if related.len() == RELATED_FACTS_SEARCH_LIMIT {
             break;
         }
-        if hit.score < floor || related.iter().any(|fact| fact.id == hit.fact_id) {
+        if related.iter().any(|fact| fact.id == hit.fact_id) {
             continue;
         }
-        let fact = fact_store.get_fact(tenant, hit.fact_id).await?;
         if vector_hit_rejection(&hit, fact.as_ref(), tenant).is_some() {
             continue;
         }

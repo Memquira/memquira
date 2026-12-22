@@ -180,6 +180,7 @@ async fn search_facts_by_tenant() {
                 limit: 10,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search should succeed");
@@ -234,6 +235,7 @@ async fn search_facts_by_memory_type() {
                 limit: 10,
                 cursor: None,
                 include_deleted: false,
+                lifecycle: Default::default(),
             })
             .await
             .expect("search should succeed");
@@ -352,6 +354,7 @@ async fn include_deleted_returns_soft_deleted_fact() {
                     limit: 10,
                     cursor: None,
                     include_deleted: true,
+                    lifecycle: Default::default(),
                 })
                 .await
                 .expect("search should succeed");

@@ -127,6 +127,7 @@ async fn active(store: &SqliteFactStore) -> Vec<String> {
             limit: 100,
             cursor: None,
             include_deleted: false,
+            lifecycle: Default::default(),
         })
         .await
         .unwrap()

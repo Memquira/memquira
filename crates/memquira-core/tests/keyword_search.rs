@@ -115,6 +115,7 @@ async fn memory_list_q_finds_matching_content() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");
@@ -150,6 +151,7 @@ async fn memory_list_q_is_case_insensitive() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");
@@ -188,6 +190,7 @@ async fn memory_list_q_does_not_return_other_users_facts() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");
@@ -227,6 +230,7 @@ async fn memory_list_q_does_not_return_other_orgs_facts() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");
@@ -266,6 +270,7 @@ async fn memory_type_filter_works_with_q() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("list");
@@ -312,6 +317,7 @@ async fn pagination_works_with_q() {
             limit: 2,
             cursor: None,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("first page");
@@ -327,6 +333,7 @@ async fn pagination_works_with_q() {
             limit: 2,
             cursor: first.next_cursor,
             include_deleted: false,
+            include_history: false,
         })
         .await
         .expect("second page");
@@ -650,6 +657,7 @@ async fn fact_search_q_matches_summary() {
             limit: 10,
             cursor: None,
             include_deleted: false,
+            lifecycle: Default::default(),
         })
         .await
         .expect("search");

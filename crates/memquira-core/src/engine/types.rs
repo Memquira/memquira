@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -257,8 +259,8 @@ pub struct SearchOptions {
     /// Names the scoped user goes by. They are not used as full-text terms, because every fact in
     /// the scope is from or about that user. Ignored by the vector leg and by `Hybrid`.
     pub user_names: Vec<String>,
-    /// Also return facts invalidated by consolidation v2 (history). Without it, an engine
-    /// in `llm_v2` mode leaves them out; in `legacy` mode nothing is left out either way.
+    /// Also return superseded and invalidated facts, listed in [`SearchMemoryOutput::history`].
+    /// Without it only current facts are returned, whatever the engine's configuration.
     #[serde(default)]
     pub include_history: bool,
 }
@@ -276,8 +278,8 @@ pub struct SearchMemoryInput {
 pub struct SearchMemoryOutput {
     pub results: Vec<MemorySearchResult>,
     /// The results that are not current (superseded or invalidated history, returned
-    /// only when a request asks for history or a mode that keeps it in), with when and by what they
-    /// stopped being current. Empty when every result is current.
+    /// only when a request asks for it), with when and by what they stopped being current. Empty
+    /// when every result is current.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<HistoricalResult>,
 }
@@ -336,13 +338,20 @@ pub struct ListMemoriesInput {
     pub query_text: Option<String>,
     pub limit: usize,
     pub cursor: Option<String>,
+    /// Also list soft-deleted facts (superseded ones only together with `include_history`).
     pub include_deleted: bool,
+    /// Also list superseded and invalidated facts. Without it only current facts are listed.
+    #[serde(default)]
+    pub include_history: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ListMemoriesOutput {
     pub memories: Vec<Fact>,
     pub next_cursor: Option<String>,
+    /// When each soft-deleted fact of the page was deleted (only with `include_deleted`).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub deleted_at: HashMap<Uuid, DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
