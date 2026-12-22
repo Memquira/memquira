@@ -2,7 +2,8 @@
 
 ## Prerequisites
 
-- Rust 1.89 or newer (`rustup`), with `rustfmt` and `clippy`. The workspace uses edition 2024.
+- Rust 1.89 or newer (`rustup`), with `rustfmt` and `clippy`. The workspace uses edition 2024. The optional
+  `bedrock-rerank` feature needs Rust 1.91.1 or newer (required by the AWS SDK crates it adds).
 - Docker, for the optional integration tests against real PostgreSQL and Qdrant.
 - On Linux: a C toolchain and `pkg-config` (some dependencies build native code).
 
@@ -39,7 +40,7 @@ Cargo features of `memquira-api`:
 | `qdrant` | Qdrant vector store |
 | `redis-cache` | Redis client (the Redis context cache is currently refused at startup) |
 | `local-rerank` | Local ONNX cross-encoder reranker (experimental) |
-| `bedrock-rerank` | Amazon Bedrock reranker (experimental) |
+| `bedrock-rerank` | Amazon Bedrock reranker (experimental); needs Rust 1.91.1 or newer, so `docker/Dockerfile` (Rust 1.89) cannot build it as is |
 
 ## Tests
 

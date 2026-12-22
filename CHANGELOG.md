@@ -37,6 +37,16 @@ All notable changes to this project are documented in this file. The project fol
   superseded versions near a query, current memories could be missing from the results, and a correction could miss
   its target.
 
+### Security
+
+- `serde_json` 1.0.157 (RUSTSEC-2026-0650, -0649, -0659). RUSTSEC-2026-0650 affects every earlier release: one crafted
+  JSON request could overflow the stack and stop the server. With authentication on, it takes a valid API key;
+  with authentication off, anyone who can reach the server can send it. Such a request is now refused with `422`.
+  Upgrade if you run 0.3.3 or earlier.
+- `aws-smithy-json` 0.62.7 (RUSTSEC-2026-0661: deeply nested JSON could overflow the stack). Only builds with the
+  optional `bedrock-rerank` feature contain it; default builds and the Docker image do not. That feature now needs
+  Rust 1.91.1 or newer; every other build still needs 1.89.
+
 ## [0.3.3] - 2026-12-04
 
 ### Fixed
