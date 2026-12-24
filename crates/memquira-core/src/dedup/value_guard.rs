@@ -65,6 +65,10 @@ pub enum ValueConflict {
     Polarity,
     /// Both have settled event times and the intervals do not overlap.
     EventTime,
+    /// One is tentative or only planned and the other is not.
+    Certainty,
+    /// One states a start, an end or a recurrence that the other does not.
+    Bounds,
 }
 
 impl ValueConflict {
@@ -73,6 +77,8 @@ impl ValueConflict {
             Self::NewValue => "new_value",
             Self::Polarity => "polarity",
             Self::EventTime => "event_time",
+            Self::Certainty => "certainty",
+            Self::Bounds => "bounds",
         }
     }
 }
@@ -105,7 +111,7 @@ pub fn structured_value_compatibility(
     )
 }
 
-fn with_expression(sentence: &str, structure: &FactStructure) -> String {
+pub(super) fn with_expression(sentence: &str, structure: &FactStructure) -> String {
     match structure.event_time_text.as_deref().map(str::trim) {
         Some(expression)
             if !expression.is_empty()

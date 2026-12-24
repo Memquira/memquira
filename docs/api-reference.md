@@ -198,7 +198,9 @@ and a `budget` breakdown. Scope: `MemoryRead`.
 
 - `GET /api/v1/users/{user_id}/export` — a `memcore.user_export.v1` JSON document of the user's facts (and audit
   events unless `include_events=false`). `include_deleted=true` adds deleted memories, each marked with `deleted_at`;
-  `withheld_message_ids` lists exported messages that a deleted memory cites. Scopes: `UserDelete`, `AuditRead` or
+  `withheld_message_ids` lists exported messages that a deleted memory cites. A fact's `source` is the role of the
+  messages it was extracted from (`user_message`, `assistant_message`, or `system` when unknown); up to 0.4.0 every
+  extracted fact was `user_message`, see [upgrading.md](upgrading.md). Scopes: `UserDelete`, `AuditRead` or
   `AdminRead`.
 - `POST /api/v1/users/{user_id}/import` — import such a document. Body: `{"export": <document>, "mode": "append"`
   or `"replace", "restore_events": false, "dry_run": false}`. Scopes: `MemoryWrite` or `AdminWrite`. See [operations.md](operations.md#export-and-import).

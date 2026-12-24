@@ -149,6 +149,27 @@ pub enum MemorySource {
     System,
 }
 
+impl MemorySource {
+    /// The source of a fact that comes from messages of these roles: the user's words when any of
+    /// them is the user's, else the assistant's, else the system's. `None` for no message.
+    pub fn from_roles(roles: impl IntoIterator<Item = crate::ports::MessageRole>) -> Option<Self> {
+        use crate::ports::MessageRole;
+        let (mut assistant, mut system) = (false, false);
+        for role in roles {
+            match role {
+                MessageRole::User => return Some(Self::UserMessage),
+                MessageRole::Assistant => assistant = true,
+                MessageRole::System => system = true,
+            }
+        }
+        if assistant {
+            Some(Self::AssistantMessage)
+        } else {
+            system.then_some(Self::System)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FactOperation {

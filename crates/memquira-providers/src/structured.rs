@@ -10,8 +10,8 @@ use chrono::{DateTime, Timelike, Utc};
 use memquira_common::{MemquiraError, MemquiraResult};
 use memquira_core::temporal::parse_lenient_timestamp;
 use memquira_core::{
-    CandidateFact, CandidateSkipReason, FactExtractionOutput, FactStructure, MemoryType,
-    TemporalGranularity, TemporalValue, UnknownMemoryTypePolicy,
+    CandidateFact, CandidateSkipReason, FactExtractionOutput, FactStructure, MemorySource,
+    MemoryType, TemporalGranularity, TemporalValue, UnknownMemoryTypePolicy,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -25,6 +25,8 @@ pub struct StructuredWindow {
     payload: Value,
     /// Prompt ID -> the client's message ID, when the client supplied one.
     client_ids: HashMap<String, Option<String>>,
+    /// Prompt ID -> the message's role, as the client gave it.
+    roles: HashMap<String, MessageRole>,
     /// Prompt ID -> the message's time.
     times: HashMap<String, Option<DateTime<Utc>>>,
     /// The latest message time in the window, used as the anchor when a fact cites nothing.
@@ -37,6 +39,7 @@ impl StructuredWindow {
     /// cite it; placeholders are never stored as provenance.
     pub fn new(messages: &[MemoryMessage]) -> Self {
         let mut client_ids = HashMap::new();
+        let mut roles = HashMap::new();
         let mut times = HashMap::new();
         let mut used: HashSet<String> = messages
             .iter()
@@ -56,6 +59,7 @@ impl StructuredWindow {
                 }
             };
             client_ids.insert(prompt_id.clone(), message.message_id.clone());
+            roles.insert(prompt_id.clone(), message.role.clone());
             times.insert(prompt_id.clone(), message.timestamp);
             let role = match message.role {
                 MessageRole::User => "user",
@@ -77,6 +81,7 @@ impl StructuredWindow {
         Self {
             payload: json!({ "messages": items }),
             client_ids,
+            roles,
             times,
             latest_time,
         }
@@ -321,16 +326,24 @@ pub fn parse_structured_fact_extraction_response_with_policy(
             None,
             json!({}),
         ) {
-            Ok(candidate) => output
-                .candidates
-                .push(candidate.with_structure(FactStructure {
+            Ok(candidate) => {
+                let mut candidate = candidate.with_structure(FactStructure {
                     subject,
                     event_time,
                     event_time_text,
                     observed_at: anchor,
                     session_id: None,
                     source_message_ids,
-                })),
+                });
+                // From the cited messages' own roles, placeholders included: a message without a
+                // client id leaves no provenance, but who said it is still known.
+                candidate.source = MemorySource::from_roles(
+                    cited_prompt_ids
+                        .iter()
+                        .filter_map(|id| window.roles.get(id).cloned()),
+                );
+                output.candidates.push(candidate);
+            }
             Err(error) => {
                 tracing::warn!(
                     event = "fact_candidate_skipped",
@@ -459,6 +472,29 @@ mod tests {
             "a placeholder is a valid citation"
         );
         assert_eq!(output.candidates[0].structure.observed_at, Some(at(8, 10)));
+    }
+
+    #[test]
+    fn the_source_is_the_role_of_the_cited_messages_with_or_without_client_ids() {
+        let mut assistant = message(None, "Bot", at(8, 11), "You could try running.");
+        assistant.role = MessageRole::Assistant;
+        let window = StructuredWindow::new(&[
+            message(None, "Priya", at(8, 10), "I sleep badly."),
+            assistant,
+        ]);
+        let source = |cites: &str| {
+            let reply = format!(
+                r#"{{"facts":[{{"content":"Priya runs.","memory_type":"Other","subject":"Priya","event_time":null,"source_message_ids":{cites},"confidence":0.9,"importance":0.6}}]}}"#
+            );
+            parse_structured_fact_extraction_response(&reply, &window)
+                .unwrap()
+                .candidates[0]
+                .source
+        };
+        assert_eq!(source(r#"["m1"]"#), Some(MemorySource::UserMessage));
+        assert_eq!(source(r#"["m2"]"#), Some(MemorySource::AssistantMessage));
+        assert_eq!(source(r#"["m1","m2"]"#), Some(MemorySource::UserMessage));
+        assert_eq!(source(r#"["m9"]"#), None, "an unknown id tells nothing");
     }
 
     #[test]

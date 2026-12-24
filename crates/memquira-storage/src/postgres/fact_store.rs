@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use memquira_common::{MemquiraError, MemquiraResult};
-use memquira_core::{Fact, TenantContext};
+use memquira_core::{Fact, MemorySource, TenantContext};
 use sqlx::postgres::PgPool;
 use sqlx::{Postgres, QueryBuilder, Row};
 use uuid::Uuid;
@@ -718,6 +718,26 @@ impl FactStore for PostgresFactStore {
         self.insert_row(tenant, &fact, None, Some(deleted_at))
             .await
             .map(|_| ())
+    }
+
+    async fn mark_fact_stated_by_user(
+        &self,
+        tenant: &TenantContext,
+        fact_id: Uuid,
+    ) -> MemquiraResult<()> {
+        sqlx::query(
+            "UPDATE facts SET source = $1 WHERE id = $2 AND org_id = $3 AND user_id = $4 AND deleted_at IS NULL AND source IN ($5, $6)",
+        )
+        .bind(memory_source_to_str(MemorySource::UserMessage))
+        .bind(fact_id)
+        .bind(&tenant.org_id)
+        .bind(&tenant.user_id)
+        .bind(memory_source_to_str(MemorySource::AssistantMessage))
+        .bind(memory_source_to_str(MemorySource::System))
+        .execute(&self.pool)
+        .await
+        .map_err(|error| storage_error("failed to update fact source", error))?;
+        Ok(())
     }
 
     async fn add_fact_source_message_ids(

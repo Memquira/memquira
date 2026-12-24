@@ -199,6 +199,39 @@ async fn exercise(store: &dyn FactStore) {
             .contains(&"m6".to_string())
     );
 
+    // A user stating what only the assistant had said changes the source and nothing else; every
+    // other source, another tenant's fact and a deleted one stay as they are.
+    let mut boat = fact(&alice, "Alice rents a boat.", &["m5"]);
+    boat.source = MemorySource::AssistantMessage;
+    let mut imported = fact(&alice, "Alice keeps bees.", &["m5"]);
+    imported.source = MemorySource::ApiImport;
+    let mut unattributed = fact(&alice, "Alice paints.", &["m5"]);
+    unattributed.source = MemorySource::System;
+    for new in [&boat, &imported, &unattributed] {
+        store.insert_fact(&alice, new.clone()).await.unwrap();
+    }
+    store.mark_fact_stated_by_user(&bob, boat.id).await.unwrap();
+    let before = store.get_fact(&alice, boat.id).await.unwrap().unwrap();
+    assert_eq!(before.source, MemorySource::AssistantMessage);
+    for id in [boat.id, imported.id, unattributed.id, Uuid::new_v4()] {
+        store.mark_fact_stated_by_user(&alice, id).await.unwrap();
+    }
+    assert_eq!(
+        store.get_fact(&alice, boat.id).await.unwrap().unwrap(),
+        Fact {
+            source: MemorySource::UserMessage,
+            ..before
+        }
+    );
+    let imported = store.get_fact(&alice, imported.id).await.unwrap().unwrap();
+    assert_eq!(imported.source, MemorySource::ApiImport);
+    let unattributed = store
+        .get_fact(&alice, unattributed.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(unattributed.source, MemorySource::UserMessage);
+
     // Once deleted, the appended sources are withheld too.
     store.soft_delete_fact(&alice, rabbit.id).await.unwrap();
     assert_eq!(

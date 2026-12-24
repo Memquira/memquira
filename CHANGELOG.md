@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file. The project fol
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
+### Fixed
+
+- A cancellation, a confirmation or a change of certainty is no longer dropped as a duplicate of the nearly identical
+  statement it answers ("is moving" / "is no longer moving" / "might move"). Exact repeats, common rewordings and a
+  message delivered again are still stored once. Both statements are kept and both stay current: this release does not
+  decide which one holds. The rules are English. Opposites said with different words ("passed" / "failed") can still be
+  merged, and some near-identical wishes ("wants to stay" / "hopes to stay") are now kept as two memories.
+- A memory's `source` in the user export is the role of the messages it was extracted from. Until now every extracted
+  memory was `user_message`, also when only the assistant had said it. New memories can be `assistant_message`, or
+  `system` when a request mixes roles and nothing shows whose words a memory is. When the user later says the same words,
+  the source becomes `user_message`. Memories stored earlier keep their value. Check code that reads only `user_message`
+  facts from an export; see `docs/upgrading.md`.
+
 ## [0.4.0] - 2026-12-22
 
 ### Changed

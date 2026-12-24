@@ -5,8 +5,8 @@ use crate::observability::{record_dedup_value_guard, record_vector_hit_rejected}
 use crate::ports::{FactLifecycle, FactStore, VectorSearchQuery, VectorSearchResult, VectorStore};
 use crate::{CandidateFact, Fact, MemoryType, TenantContext};
 
-use super::detector::values_agree;
-use super::value_guard::{ValueConflict, structured_value_compatibility};
+use super::detector::{near_duplicate_conflict, replay_conflict};
+use super::value_guard::{DedupValueGuard, ValueConflict};
 
 use super::types::{DeduplicationDecision, EmbeddingDeduplicationConfig};
 
@@ -82,10 +82,33 @@ pub async fn detect_embedding_duplicate_guarded(
         memory_type,
         embedding,
         config,
-        guarded,
+        guarded.map(|candidate| NearDuplicateCheck {
+            candidate,
+            guard: DedupValueGuard::On,
+            is_replay: &|_| false,
+        }),
     )
     .await?
     .current)
+}
+
+/// What the embedding rule compares beyond the vectors.
+#[derive(Clone, Copy)]
+pub(crate) struct NearDuplicateCheck<'a> {
+    pub candidate: &'a CandidateFact,
+    pub guard: DedupValueGuard,
+    /// Whether a fact came from the candidate's own, already processed message.
+    pub is_replay: &'a (dyn Fn(&Fact) -> bool + Send + Sync),
+}
+
+impl NearDuplicateCheck<'_> {
+    fn conflict(&self, fact: &Fact) -> Option<ValueConflict> {
+        if (self.is_replay)(fact) {
+            replay_conflict(self.candidate, fact, self.guard)
+        } else {
+            near_duplicate_conflict(self.candidate, fact, self.guard)
+        }
+    }
 }
 
 /// The outcome of the embedding rule.
@@ -93,8 +116,8 @@ pub async fn detect_embedding_duplicate_guarded(
 pub(crate) struct EmbeddingDuplicates {
     /// The current fact the candidate duplicates.
     pub current: Option<DeduplicationDecision>,
-    /// Superseded or invalidated facts at or above the threshold (value-compatible with `guarded`
-    /// when given). They never make the candidate a duplicate by themselves
+    /// Superseded or invalidated facts at or above the threshold (with the
+    /// candidate's values when the value guard is on). They never make the candidate a duplicate by themselves
     /// ([`super::RequestMessages::repeats`]).
     pub superseded: Vec<Fact>,
 }
@@ -106,7 +129,7 @@ pub(crate) async fn find_embedding_duplicates(
     memory_type: MemoryType,
     embedding: &[f32],
     config: &EmbeddingDeduplicationConfig,
-    guarded: Option<&CandidateFact>,
+    check: Option<NearDuplicateCheck<'_>>,
 ) -> MemquiraResult<EmbeddingDuplicates> {
     if !config.enabled {
         return Ok(EmbeddingDuplicates::default());
@@ -128,7 +151,9 @@ pub(crate) async fn find_embedding_duplicates(
     })
     .await?;
     let mut superseded = found.history;
-    superseded.retain(|fact| guarded.is_none_or(|candidate| values_agree(candidate, fact)));
+    superseded.retain(|fact| {
+        check.is_none_or(|check| replay_conflict(check.candidate, fact, check.guard).is_none())
+    });
 
     for entry in found.hits {
         let (result, fact) = (entry.hit, entry.fact);
@@ -136,18 +161,14 @@ pub(crate) async fn find_embedding_duplicates(
             record_vector_hit_rejected("dedup", reason);
             continue;
         }
-        if let (Some(candidate), Some(existing)) = (guarded, fact.as_ref()) {
-            let conflict = structured_value_compatibility(
-                &candidate.content,
-                &candidate.structure,
-                &existing.content,
-                &existing.structure,
-            )
-            .err();
-            record_dedup_value_guard(
-                "embedding",
-                conflict.map_or("duplicate", ValueConflict::as_str),
-            );
+        if let (Some(check), Some(existing)) = (check, fact.as_ref()) {
+            let conflict = check.conflict(existing);
+            if check.guard.is_on() || conflict.is_some() {
+                record_dedup_value_guard(
+                    "embedding",
+                    conflict.map_or("duplicate", ValueConflict::as_str),
+                );
+            }
             if conflict.is_some() {
                 continue;
             }

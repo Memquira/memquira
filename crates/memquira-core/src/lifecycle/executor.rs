@@ -461,7 +461,8 @@ fn merge_candidate_into_fact(existing: &Fact, candidate: &CandidateFact) -> Memq
         candidate.memory_type,
         candidate.content.clone(),
         existing.summary.clone(),
-        existing.source,
+        // The text is now the candidate's, so its source is too.
+        candidate.source.unwrap_or(MemorySource::System),
         candidate.confidence,
         candidate.importance,
         candidate.valid_at,
@@ -521,7 +522,8 @@ fn candidate_to_fact(
         candidate.memory_type,
         candidate.content.clone(),
         None,
-        MemorySource::UserMessage,
+        // Nobody can say whose word it is, so it is not put down as the user's.
+        candidate.source.unwrap_or(MemorySource::System),
         candidate.confidence,
         candidate.importance,
         candidate.valid_at,
