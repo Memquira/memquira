@@ -1,5 +1,27 @@
 # Upgrading
 
+## From 0.4.0: the source of a memory
+
+Replace the binary or the image. There is no migration and no new setting.
+
+- **`source` in the user export** is now the role of the messages a memory was extracted from. Until 0.4.0 every
+  extracted memory was `user_message`.
+
+  | Value | Meaning for an extracted memory |
+  |---|---|
+  | `user_message` | at least one of its messages is the user's |
+  | `assistant_message` | only the assistant said it |
+  | `system` | it comes from a system message, or the request mixes roles and nothing shows whose words it is |
+
+  If your code keeps only `user_message` facts of an export, it now leaves out what only the assistant said. Memories
+  stored before the upgrade keep `user_message`, so an old value does not prove that the user said it. When the user
+  later says the same words, the source becomes `user_message`. `source` has no effect on search, context or ranking.
+- **Cancellations and confirmations are kept.** "Is no longer moving" is stored next to "is moving", and both are
+  current, so a user can have more current memories than before.
+
+**Going back to 0.4.0** works on the same database and needs no restore. Memories written by 0.4.1 stay as they are; new
+ones are `user_message` again.
+
 ## From 0.3.3: current memories by default
 
 No database migration, no configuration change and no re-indexing. What changes is which memories a read returns:

@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use memquira_common::{MemquiraError, MemquiraResult};
-use memquira_core::{Fact, TenantContext};
+use memquira_core::{Fact, MemorySource, TenantContext};
 use sqlx::sqlite::SqlitePool;
 use sqlx::{QueryBuilder, Row, Sqlite};
 use uuid::Uuid;
@@ -742,6 +742,26 @@ impl FactStore for SqliteFactStore {
         self.insert_row(tenant, &fact, None, Some(deleted_at))
             .await
             .map(|_| ())
+    }
+
+    async fn mark_fact_stated_by_user(
+        &self,
+        tenant: &TenantContext,
+        fact_id: Uuid,
+    ) -> MemquiraResult<()> {
+        sqlx::query(
+            "UPDATE facts SET source = ? WHERE id = ? AND org_id = ? AND user_id = ? AND deleted_at IS NULL AND source IN (?, ?)",
+        )
+        .bind(memory_source_to_str(MemorySource::UserMessage))
+        .bind(fact_id.to_string())
+        .bind(&tenant.org_id)
+        .bind(&tenant.user_id)
+        .bind(memory_source_to_str(MemorySource::AssistantMessage))
+        .bind(memory_source_to_str(MemorySource::System))
+        .execute(&self.pool)
+        .await
+        .map_err(|error| storage_error("failed to update fact source", error))?;
+        Ok(())
     }
 
     async fn add_fact_source_message_ids(

@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "0.4.0"
+    "version": "0.4.1"
   },
   "paths": {
     "/api/v1/admin/jobs": {
@@ -6349,6 +6349,7 @@
       },
       "ExportMemorySourceResponse": {
         "type": "string",
+        "description": "Whose words a memory comes from: the role of the messages it was extracted from.\n`user_message` when any of them is the user's, `assistant_message` when only the assistant said\nit, `system` for system messages and when nothing shows whose words it is. Up to 0.4.0 every\nextracted memory was `user_message`. `manual` and `api_import` are kept as given on import.",
         "enum": [
           "user_message",
           "assistant_message",

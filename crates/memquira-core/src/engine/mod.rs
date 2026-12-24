@@ -37,10 +37,10 @@ use crate::consolidation::{
 };
 use crate::context_cache_metrics_recorder;
 use crate::dedup::{
-    DedupValueGuard, DeduplicationDecision, EmbeddingDeduplicationConfig, RequestMessages,
-    detect_duplicate_guarded, find_embedding_duplicates, find_existing_facts_for_dedup,
-    find_superseded_duplicates, normalize_content, structured_value_compatibility,
-    vector_hit_rejection,
+    DedupValueGuard, DeduplicationDecision, EmbeddingDeduplicationConfig, NearDuplicateCheck,
+    RequestMessages, detect_duplicate_with, find_embedding_duplicates,
+    find_existing_facts_for_dedup, find_superseded_duplicates, normalize_content,
+    structured_value_compatibility, vector_hit_rejection,
 };
 use crate::export::{
     EXPORT_EPISODES_LIMIT, EXPORT_EVENTS_LIMIT, EXPORT_FACTS_LIMIT, UserMemoryExport,
@@ -669,6 +669,10 @@ impl MemoryEngine {
                 (output, structured.temporal)
             }
         };
+        let mut extraction = extraction;
+        for candidate in &mut extraction.candidates {
+            candidate.source = source_of(candidate, &input.messages);
+        }
 
         record_stage("ingest", "extract", extract_started);
 
@@ -755,6 +759,14 @@ impl MemoryEngine {
             // roll back, then is processed again from here.
             let mut waits = 0usize;
             'attempt: loop {
+            // A fact this request added itself is not a replay: one message can say two things.
+            let added_here: Vec<Uuid> = memories.iter().map(|fact: &Fact| fact.id).collect();
+            let is_replay = |fact: &Fact| {
+                !added_here.contains(&fact.id)
+                    && request_messages
+                        .repeats(&candidate, std::slice::from_ref(fact))
+                        .is_some()
+            };
             let existing_for_dedup = find_existing_facts_for_dedup(
                 self.fact_store.as_ref(),
                 &input.tenant,
@@ -765,7 +777,12 @@ impl MemoryEngine {
             if let DeduplicationDecision::Duplicate {
                 existing_fact_id,
                 reason,
-            } = detect_duplicate_guarded(&candidate, &existing_for_dedup, self.dedup_value_guard)
+            } = detect_duplicate_with(
+                &candidate,
+                &existing_for_dedup,
+                self.dedup_value_guard,
+                &is_replay,
+            )
             {
                 if let Some(other) = journal.foreign_in_flight(existing_fact_id).await? {
                     journal.await_in_flight(other, &mut waits).await?;
@@ -778,6 +795,24 @@ impl MemoryEngine {
                     .await?;
                 self.record_restating_messages(&input.tenant, existing_fact_id, &candidate)
                     .await?;
+                // The user has now said what so far only the assistant had, or what nobody could
+                // be named for: the memory is the user's. Only for the same words; a restatement that says less must not vouch
+                // for the rest.
+                if candidate.source == Some(crate::MemorySource::UserMessage)
+                    && existing_for_dedup.iter().any(|fact| {
+                        fact.id == existing_fact_id
+                            && matches!(
+                                fact.source,
+                                crate::MemorySource::AssistantMessage | crate::MemorySource::System
+                            )
+                            && normalize_content(&fact.content)
+                                == normalize_content(&candidate.content)
+                    })
+                {
+                    self.fact_store
+                        .mark_fact_stated_by_user(&input.tenant, existing_fact_id)
+                        .await?;
+                }
                 summary.discard(FactDiscardReason::DuplicateContent);
                 record_event_best_effort(
                     &self.event_store,
@@ -836,7 +871,11 @@ impl MemoryEngine {
                 candidate.memory_type,
                 &candidate_embedding,
                 &self.embedding_dedup_config,
-                self.dedup_value_guard.is_on().then_some(&candidate),
+                Some(NearDuplicateCheck {
+                    candidate: &candidate,
+                    guard: self.dedup_value_guard,
+                    is_replay: &is_replay,
+                }),
             )
             .await?;
             if let Some(DeduplicationDecision::Duplicate {
@@ -4052,6 +4091,35 @@ async fn superseded_match(
     Ok(messages
         .repeats(candidate, superseded)
         .map_or(SupersededMatch::NewStatement, SupersededMatch::SameMessage))
+}
+
+/// The source of a candidate, from the roles the client gave its messages: those of the messages it
+/// cites by client id, else what the provider read from its own citations (messages without a
+/// client id), else the only role in the request. `None` when the request mixes roles and the
+/// candidate cites nothing.
+fn source_of(
+    candidate: &crate::CandidateFact,
+    messages: &[MemoryMessage],
+) -> Option<crate::MemorySource> {
+    let cited = &candidate.structure.source_message_ids;
+    crate::MemorySource::from_roles(
+        messages
+            .iter()
+            .filter(|message| {
+                message
+                    .message_id
+                    .as_ref()
+                    .is_some_and(|id| cited.contains(id))
+            })
+            .map(|message| message.role.clone()),
+    )
+    .or(candidate.source)
+    .or_else(|| {
+        let (first, rest) = messages.split_first()?;
+        rest.iter()
+            .all(|message| message.role == first.role)
+            .then(|| crate::MemorySource::from_roles([first.role.clone()]))?
+    })
 }
 
 /// Provenance for a structured fact the model did not attribute: when the request is one message

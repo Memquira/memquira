@@ -15,7 +15,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 /// Candidate text used for embedding-duplicate scenarios (distinct from stored fact content).
-const EMBEDDING_CANDIDATE: &str = "User enjoys outdoor recreation activities in nature on weekends";
+const EMBEDDING_CANDIDATE: &str = "User enjoys outdoor recreation activities in nature";
 
 /// Fact content that passes text dedup but shares embedding with `EMBEDDING_CANDIDATE` via vector store.
 const EMBEDDING_EXISTING_FACT_CONTENT: &str =

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::ports::{FactLifecycle, FactSearchQuery, FactStore};
 use crate::{CandidateFact, Fact, TenantContext};
 
+use super::meaning::meaning_compatibility;
 use super::value_guard::{DedupValueGuard, ValueConflict, structured_value_compatibility};
 use crate::observability::record_dedup_value_guard;
 
@@ -164,19 +165,50 @@ pub(crate) async fn find_superseded_duplicates(
         normalize_content(&fact.content) == normalized
             || (token_overlap_ratio(&candidate.content, &fact.content)
                 >= HIGH_SIMILARITY_DUPLICATE_THRESHOLD
-                && (!guard.is_on() || values_agree(candidate, fact)))
+                && replay_conflict(candidate, fact, guard).is_none())
     });
     Ok(history)
 }
 
-pub(crate) fn values_agree(candidate: &CandidateFact, fact: &Fact) -> bool {
+/// Whether the values of two near-identical sentences agree, when the value guard asks for it.
+fn values_agree(
+    candidate: &CandidateFact,
+    fact: &Fact,
+    guard: DedupValueGuard,
+) -> Option<ValueConflict> {
+    if !guard.is_on() {
+        return None;
+    }
     structured_value_compatibility(
         &candidate.content,
         &candidate.structure,
         &fact.content,
         &fact.structure,
     )
-    .is_ok()
+    .err()
+}
+
+/// Why `fact`, worded almost like `candidate`, is not the same statement; `None` when it is. The
+/// words that carry polarity, certainty and bounds are always compared ([`meaning_compatibility`]),
+/// the values only with the value guard on.
+pub(crate) fn near_duplicate_conflict(
+    candidate: &CandidateFact,
+    fact: &Fact,
+    guard: DedupValueGuard,
+) -> Option<ValueConflict> {
+    values_agree(candidate, fact, guard).or_else(|| meaning_compatibility(candidate, fact).err())
+}
+
+/// [`near_duplicate_conflict`] for a fact that came from the same, already processed message
+/// ([`RequestMessages::repeats`]). A model can read one message as "is moving" the first time and
+/// as "is probably moving" the second; delivering the message again is still not a new statement,
+/// so only the values are compared.
+pub(crate) fn replay_conflict(
+    candidate: &CandidateFact,
+    fact: &Fact,
+    guard: DedupValueGuard,
+) -> Option<ValueConflict> {
+    values_agree(candidate, fact, guard)
 }
 
 /// The messages of one add request, to tell a message delivered again from a statement made again.
@@ -256,14 +288,25 @@ pub fn detect_duplicate(
 
 /// [`detect_duplicate`] with the value guard (`MEMQUIRA_DEDUP_VALUE_GUARD`).
 ///
-/// With the guard on, the high token-overlap rule counts a fact as a duplicate only when the
-/// candidate is value-compatible with it ([`value_compatibility`]); an incompatible fact is at most
-/// "similar but distinct". The exact normalised-content rule is never guarded, so identical retries
-/// and replays stay NOOPs. Off: identical to the legacy rule.
+/// The high token-overlap rule counts a fact as a duplicate only when both say the same thing: the
+/// same polarity, certainty and bounds, and with the guard on also the same values
+/// ([`super::value_compatibility`]). An incompatible fact is at most "similar but distinct". The
+/// exact normalised-content rule is never guarded, so identical retries and replays stay NOOPs.
 pub fn detect_duplicate_guarded(
     candidate: &CandidateFact,
     existing_facts: &[Fact],
     guard: DedupValueGuard,
+) -> DeduplicationDecision {
+    detect_duplicate_with(candidate, existing_facts, guard, &|_| false)
+}
+
+/// [`detect_duplicate_guarded`] where `is_replay` tells the facts that came from the candidate's
+/// own, already processed message ([`replay_conflict`]).
+pub(crate) fn detect_duplicate_with(
+    candidate: &CandidateFact,
+    existing_facts: &[Fact],
+    guard: DedupValueGuard,
+    is_replay: &(dyn Fn(&Fact) -> bool + Send + Sync),
 ) -> DeduplicationDecision {
     let normalized_candidate = normalize_content(&candidate.content);
     let mut best_moderate: Option<(f32, String)> = None;
@@ -283,23 +326,18 @@ pub fn detect_duplicate_guarded(
 
         let overlap = token_overlap_ratio(&candidate.content, &existing.content);
         if overlap >= HIGH_SIMILARITY_DUPLICATE_THRESHOLD {
-            // With the guard on, a value-incompatible near-duplicate is only "similar but distinct" (below).
-            let conflict = if guard.is_on() {
-                let conflict = structured_value_compatibility(
-                    &candidate.content,
-                    &candidate.structure,
-                    &existing.content,
-                    &existing.structure,
-                )
-                .err();
+            // An incompatible near-duplicate is only "similar but distinct" (below).
+            let conflict = if is_replay(existing) {
+                replay_conflict(candidate, existing, guard)
+            } else {
+                near_duplicate_conflict(candidate, existing, guard)
+            };
+            if guard.is_on() || conflict.is_some() {
                 record_dedup_value_guard(
                     "content",
                     conflict.map_or("duplicate", ValueConflict::as_str),
                 );
-                conflict
-            } else {
-                None
-            };
+            }
             if conflict.is_none() {
                 return DeduplicationDecision::Duplicate {
                     existing_fact_id: existing.id,

@@ -363,6 +363,20 @@ pub trait FactStore: Send + Sync {
         Ok(())
     }
 
+    /// Records that the user has now stated a live fact that so far only the assistant had, or that
+    /// could be attributed to nobody (`system`): its
+    /// source becomes the user's message. One conditional write of that field alone, so nothing a
+    /// concurrent request changed is overwritten. A fact from any other source, or a deleted or
+    /// unknown one, is left alone. The default (test wrappers) records nothing.
+    async fn mark_fact_stated_by_user(
+        &self,
+        tenant: &TenantContext,
+        fact_id: Uuid,
+    ) -> MemquiraResult<()> {
+        let _ = (tenant, fact_id);
+        Ok(())
+    }
+
     /// When each of `fact_ids` that THIS tenant holds soft-deleted was deleted. Live, unknown and
     /// other tenants' ids are absent. Exports use it to mark deleted facts and imports to keep a
     /// deletion the target already holds. The default (test wrappers) reads each id and, lacking

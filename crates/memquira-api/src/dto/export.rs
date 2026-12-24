@@ -243,6 +243,10 @@ pub struct ExportFactItemResponse {
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
+/// Whose words a memory comes from: the role of the messages it was extracted from.
+/// `user_message` when any of them is the user's, `assistant_message` when only the assistant said
+/// it, `system` for system messages and when nothing shows whose words it is. Up to 0.4.0 every
+/// extracted memory was `user_message`. `manual` and `api_import` are kept as given on import.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportMemorySourceResponse {

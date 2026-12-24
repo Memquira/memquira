@@ -4,7 +4,7 @@ use std::sync::RwLock;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use memquira_common::{MemquiraError, MemquiraResult};
-use memquira_core::{Fact, TenantContext};
+use memquira_core::{Fact, MemorySource, TenantContext};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -457,6 +457,27 @@ impl FactStore for MockFactStore {
             .filter(|id| message_ids.contains(id))
             .cloned()
             .collect())
+    }
+
+    async fn mark_fact_stated_by_user(
+        &self,
+        tenant: &TenantContext,
+        fact_id: Uuid,
+    ) -> MemquiraResult<()> {
+        if self.is_deleted(&fact_id) {
+            return Ok(());
+        }
+        let mut facts = self.facts.write().expect("facts lock poisoned");
+        if let Some(fact) = facts.get_mut(&fact_id).filter(|fact| {
+            fact_matches_tenant(fact, tenant)
+                && matches!(
+                    fact.source,
+                    MemorySource::AssistantMessage | MemorySource::System
+                )
+        }) {
+            fact.source = MemorySource::UserMessage;
+        }
+        Ok(())
     }
 
     async fn add_fact_source_message_ids(

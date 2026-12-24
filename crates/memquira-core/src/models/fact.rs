@@ -142,6 +142,11 @@ pub struct CandidateFact {
     pub metadata: Value,
     #[serde(default, flatten)]
     pub structure: FactStructure,
+    /// Whose words the fact comes from: the role of the messages it cites, read from the request
+    /// and never from the model. `None` when nothing tells. Not serialized: it is an engine
+    /// decision, not part of any request to a provider.
+    #[serde(skip)]
+    pub source: Option<MemorySource>,
 }
 
 impl CandidateFact {
@@ -166,6 +171,7 @@ impl CandidateFact {
             valid_at,
             metadata,
             structure: FactStructure::default(),
+            source: None,
         })
     }
 
