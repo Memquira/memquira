@@ -7,13 +7,13 @@ use crate::dto::{
     ApplyBackgroundJobRunRetentionResponse, ApplyProviderUsageRetentionRequest,
     ApplyProviderUsageRetentionResponse, ApplyRetentionRequest, ApplyRetentionResponse,
     BackgroundJobsResponse, BuildContextRequest, BuildContextResponse, ContextCacheMetricsResponse,
-    CreateApiKeyRequest, CreateApiKeyResponse, CreateMemoryUsageSnapshotRequest,
-    CreateMemoryUsageSnapshotResponse, DeleteMemoryResponse, DeleteOrgPlanResponse,
-    EmbeddingDiagnosticsResponse, ExportUserResponse, ForgetUserResponse, GetOrgPlanResponse,
-    ImportUserDataRequest, ImportUserDataResponse, ListApiKeysResponse, ListMemoriesResponse,
-    ListMemoryEventsResponse, ListOrgUsersResponse, OrgQuotaStatusResponse, OrgSummaryResponse,
-    OrgUsageDashboardResponse, ProviderUsageDailyResponse, ProviderUsageResponse,
-    QueryBackgroundJobRunsResponse, QueryEmbeddingCacheMetricsResponse,
+    CorrectMemoryRequest, CorrectMemoryResponse, CreateApiKeyRequest, CreateApiKeyResponse,
+    CreateMemoryUsageSnapshotRequest, CreateMemoryUsageSnapshotResponse, DeleteMemoryResponse,
+    DeleteOrgPlanResponse, EmbeddingDiagnosticsResponse, ExportUserResponse, ForgetUserResponse,
+    GetOrgPlanResponse, ImportUserDataRequest, ImportUserDataResponse, ListApiKeysResponse,
+    ListMemoriesResponse, ListMemoryEventsResponse, ListOrgUsersResponse, OrgQuotaStatusResponse,
+    OrgSummaryResponse, OrgUsageDashboardResponse, ProviderUsageDailyResponse,
+    ProviderUsageResponse, QueryBackgroundJobRunsResponse, QueryEmbeddingCacheMetricsResponse,
     QueryMemoryUsageSnapshotsResponse, RevokeApiKeyResponse, RunBackgroundJobResponse,
     SearchEpisodesRequest, SearchEpisodesResponse, SearchMemoryRequest, SearchMemoryResponse,
     SearchOrgMemoryEventsResponse, UpsertOrgPlanRequest, UpsertOrgPlanResponse,
@@ -308,6 +308,38 @@ pub fn list_user_entities() {}
     )
 )]
 pub fn get_user_entity() {}
+
+/// Correct one memory: the given text becomes the current memory and the old one becomes history.
+///
+/// No language model is called; the text is stored as given and embedded once. If the text is
+/// already another current memory, the old one is linked to that memory instead of storing a copy.
+/// Search, lists and context then return only the new memory; `include_history` also returns the
+/// old one. The original message stays searchable with a note naming the outdated statement,
+/// unless it says nothing else. Repeating a successful correction returns the same memory.
+#[utoipa::path(
+    post,
+    path = "/api/v1/users/{user_id}/memories/{memory_id}/correct",
+    tag = "Memories",
+    params(
+        ("user_id" = String, Path, description = "User identifier"),
+        ("memory_id" = String, Path, description = "Id of the memory to correct (UUID)"),
+        ("X-Organization-ID" = String, Header, description = "Organization tenant id", example = "org_123"),
+        ("X-Request-ID" = Option<String>, Header, description = "Optional request correlation id"),
+    ),
+    request_body = CorrectMemoryRequest,
+    security(("BearerAuth" = [])),
+    responses(
+        (status = 200, description = "The memory was corrected, or this exact correction was already made", body = CorrectMemoryResponse),
+        (status = 400, description = "Validation error: empty, too long, or the same as the current text", body = ErrorBody),
+        (status = 401, description = "Missing or invalid API key", body = ErrorBody),
+        (status = 403, description = "Forbidden", body = ErrorBody),
+        (status = 404, description = "Memory not found: unknown, deleted, or another user's or organization's (indistinguishable)", body = ErrorBody),
+        (status = 409, description = "`MEMORY_ALREADY_REPLACED`: the memory is no longer current; `details.current_memory_id` names its current version when there is one. `CONFLICT`: another request is changing it; retry", body = ErrorBody),
+        (status = 429, description = "Rate limit or quota exceeded", body = ErrorBody),
+        (status = 502, description = "The embedding provider failed; nothing changed", body = ErrorBody),
+    )
+)]
+pub fn correct_user_memory() {}
 
 /// Soft-delete a single memory for a user.
 #[utoipa::path(

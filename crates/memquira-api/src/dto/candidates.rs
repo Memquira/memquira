@@ -78,6 +78,9 @@ pub struct CandidateResponse {
     /// score cache). Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rerank_score: Option<f32>,
+    /// An episode's statements that are no longer current. Omitted when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub corrections: Vec<super::episodes::EpisodeCorrectionResponse>,
 }
 
 impl From<&Candidate> for CandidateResponse {
@@ -103,6 +106,7 @@ impl From<&Candidate> for CandidateResponse {
                 .and_then(|value| serde_json::to_value(value).ok()),
             observed_at: candidate.observed_at,
             rerank_score: candidate.rerank_score,
+            corrections: candidate.corrections.iter().map(Into::into).collect(),
         }
     }
 }

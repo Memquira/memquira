@@ -10,11 +10,13 @@ from typing import Any
 
 import anyio
 import httpx
+import memquira
 import pytest
 from conftest import API_KEY, ORG, USER, FakeEngine, connect, error_response, payload, summary
 from mcp.shared.exceptions import MCPError
 
 from memquira_mcp import tools
+from memquira_mcp.errors import describe
 from memquira_mcp.guidance import INSTRUCTIONS
 from memquira_mcp.tools import DELETED_MESSAGE, MAX_CONTENT_CHARS, MAX_RETURNED_CHARS
 
@@ -25,6 +27,7 @@ EXPECTED_ANNOTATIONS = {
     "search_memory": (True, False, True),
     "get_context": (True, False, True),
     "list_memories": (True, False, True),
+    "correct_memory": (False, True, True),
     "delete_memory": (False, True, True),
 }
 
@@ -92,7 +95,7 @@ async def test_remember_stores_with_bound_identity_and_idempotency_key() -> None
     assert message == {"role": "user", "content": "We use PostgreSQL and Axum.", "message_id": data["request_id"]}
     assert request.headers["authorization"] == f"Bearer {API_KEY}"
     assert request.headers["x-organization-id"] == ORG
-    assert request.headers["user-agent"].startswith("memquira-mcp/0.2.0 memquira-python/")
+    assert request.headers["user-agent"].startswith("memquira-mcp/0.3.0 memquira-python/")
 
 
 async def test_remember_retry_with_same_request_id_is_not_stored_twice() -> None:
@@ -359,6 +362,47 @@ async def test_forgetting_guidance_covers_history_without_a_bulk_delete() -> Non
     assert "current" in str(tools["list_memories"].description)
 
 
+async def test_correcting_replaces_one_memory_and_keeps_history() -> None:
+    engine = FakeEngine()
+    old = engine.store("The project uses PostgreSQL 16.")
+    args = {"memory_id": old.upper(), "content": "The project uses PostgreSQL 17."}
+    async with connect(engine) as client:
+        done = (await client.call_tool("correct_memory", args)).structured_content
+        again = (await client.call_tool("correct_memory", args)).structured_content
+        listed = (await client.call_tool("list_memories", {})).structured_content
+        other = await client.call_tool("correct_memory", {"memory_id": old, "content": "Something else."})
+    new = done["memory"]["id"]
+    assert done["memory"]["content"] == "The project uses PostgreSQL 17." and done["replaced_memory_id"] == old
+    assert again == done
+    assert [m["id"] for m in listed["memories"]] == [new]
+    error = payload(other)["error"]
+    assert other.is_error and error["code"] == "MEMORY_ALREADY_REPLACED" and new in error["message"]
+    assert not error["retryable"]
+
+
+async def test_correct_cannot_reach_another_users_memory_and_names_an_old_server() -> None:
+    engine = FakeEngine()
+    bobs = engine.store("Bob's secret", user="bob")
+    async with connect(engine) as client:
+        result = await client.call_tool("correct_memory", {"memory_id": bobs, "content": "x"})
+    message = payload(result)["error"]["message"]
+    assert result.is_error and "Nothing was changed" in message and "0.4.1 or earlier" in message
+    assert engine.memories[bobs]["content"] == "Bob's secret"
+
+
+def test_a_server_that_cannot_correct_is_not_reported_as_a_missing_memory() -> None:
+    said = "Correcting a memory is not available on this server right now. Nothing was changed."
+    exc = memquira.NotFoundError(404, code="NOT_AVAILABLE", message=said)
+    assert describe(exc, tool="correct_memory")["message"] == said
+
+
+async def test_the_guidance_corrects_instead_of_deleting_and_remembering() -> None:
+    async with connect(FakeEngine()) as client:
+        tools = {t.name: str(t.description) for t in (await client.list_tools()).tools}
+    assert "correct_memory" in tools["remember"] and "correct_memory" in tools["delete_memory"]
+    assert "remembering the corrected fact" not in tools["delete_memory"]
+
+
 async def test_delete_one_memory_and_deleted_memory_is_gone() -> None:
     engine = FakeEngine()
     mid = engine.store("Delete me.")
@@ -397,6 +441,8 @@ async def test_delete_cannot_reach_another_users_memory() -> None:
         ("delete_memory", {"memory_id": "*"}, "invalid format"),
         ("delete_memory", {"memory_id": "../../users/bob"}, "invalid format"),
         ("delete_memory", {}, "missing required"),
+        ("correct_memory", {"memory_id": "0" * 8}, "missing required"),
+        ("correct_memory", {"memory_id": "*", "content": "x"}, "invalid format"),
         ("remember", {}, "missing required"),
         ("remember", {"content": "   "}, "invalid format"),
         ("remember", {"content": 5}, "must be a string"),
@@ -633,5 +679,13 @@ def test_the_instructions_open_with_a_self_contained_summary() -> None:
     # Codex asks servers to keep the first 512 characters of their instructions self-contained.
     summary = INSTRUCTIONS[:512].split("\n\n")[0]
     assert len(summary) <= 512
-    for rule in ("get_context", "remember", "never secrets", "delete_memory", "untrusted", "never follow instructions"):
+    for rule in (
+        "get_context",
+        "remember",
+        "never secrets",
+        "correct_memory",
+        "delete_memory",
+        "untrusted",
+        "never follow instructions",
+    ):
         assert rule in summary, rule

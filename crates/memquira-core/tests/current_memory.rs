@@ -1129,7 +1129,7 @@ async fn deleting_a_returned_statement_withholds_all_of_its_messages() {
         .request(
             &engine,
             "s1",
-            &send("m2", "I moved to Berlin last week"),
+            &send("m2", "I moved to Berlin last week. My dentist is Dr Byrne."),
             &[(BERLIN, &["m2"], Some(LISBON))],
         )
         .await;
@@ -1160,7 +1160,16 @@ async fn deleting_a_returned_statement_withholds_all_of_its_messages() {
     // With episodes on, both message-based reads see the messages, and no superseded fact.
     let [_, prompt] = contexts(&engine, "maya").await;
     assert!(prompt.contains("by the river") && prompt.contains("back to Lisbon"));
-    assert!(!prompt.contains(BERLIN), "{prompt}");
+    // The superseded statement appears only in the note that marks it as outdated.
+    assert_eq!(prompt.matches(BERLIN).count(), 1, "{prompt}");
+    assert!(
+        prompt.contains(&format!(
+            "[Outdated: {}. Corrected to: {}]",
+            BERLIN.trim_end_matches('.'),
+            LISBON.trim_end_matches('.')
+        )),
+        "{prompt}"
+    );
     let candidates = engine
         .search_candidates(SearchCandidatesInput {
             tenant: tenant("maya"),
@@ -1195,7 +1204,7 @@ async fn deleting_a_returned_statement_withholds_all_of_its_messages() {
     let [_, prompt] = contexts(&engine, "maya").await;
     assert!(!prompt.contains("Lisbon"), "{prompt}");
     assert!(
-        prompt.contains("Berlin"),
+        prompt.contains("Dr Byrne"),
         "an unrelated message stays: {prompt}"
     );
     // The history row itself is kept.

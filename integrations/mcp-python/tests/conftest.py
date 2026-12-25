@@ -42,7 +42,7 @@ def settings(**overrides: Any) -> Settings:
 
 @dataclass
 class FakeEngine:
-    """Enough of the engine API for the five tools. Records every request."""
+    """Enough of the engine API for the six tools. Records every request."""
 
     requests: list[httpx.Request] = field(default_factory=list)
     memories: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -95,6 +95,8 @@ class FakeEngine:
             user = parts[4]
             if request.method == "GET" and len(parts) == 6:
                 return self._list(user, request.url.params)
+            if request.method == "POST" and len(parts) == 8 and parts[7] == "correct":
+                return self._correct(user, parts[6], body)
             if request.method == "DELETE" and len(parts) == 7:
                 mem = self.memories.get(parts[6])
                 if mem is None or mem["user"] != user:
@@ -102,6 +104,21 @@ class FakeEngine:
                 del self.memories[parts[6]]
                 return httpx.Response(200, json={"status": "success", "deleted": True})
         return _error(404, "NOT_FOUND", "no route")
+
+    def _correct(self, user: str, old_id: str, body: dict[str, Any]) -> httpx.Response:
+        old = self.memories.get(old_id)
+        if old is None or old["user"] != user:
+            return _error(404, "NOT_FOUND", "memory not found")
+        if "lifecycle" in old:
+            current = old["lifecycle"]["superseded_by"]
+            if self.memories[current]["content"] != body["content"]:
+                message = f"conflict: memory already replaced: its current version is {current}"
+                return _error(409, "MEMORY_ALREADY_REPLACED", message)
+        else:
+            current = self.store(body["content"], old["memory_type"], user)
+            self.supersede(old_id, current)
+        memory = {k: self.memories[current][k] for k in ("id", "content", "memory_type")}
+        return httpx.Response(200, json={"status": "success", "memory": memory, "replaced_memory_id": old_id})
 
     def _add(self, body: dict[str, Any]) -> httpx.Response:
         msg = body["messages"][0]

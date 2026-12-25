@@ -324,6 +324,22 @@ pub struct SearchEpisodesInput {
 pub struct EpisodeSearchResult {
     pub episode: crate::Episode,
     pub score: f32,
+    /// Memories extracted from this message that are no longer current.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub corrections: Vec<EpisodeCorrection>,
+}
+
+/// A statement in a stored message that is no longer current.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EpisodeCorrection {
+    /// The outdated memory, kept as history.
+    pub memory_id: Uuid,
+    pub outdated: String,
+    /// The memory that is current now; absent when it was deleted or never replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_memory_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -363,6 +379,23 @@ pub struct DeleteMemoryInput {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DeleteMemoryOutput {
     pub deleted: bool,
+}
+
+/// Input of `MemoryEngine::correct_memory`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CorrectMemoryInput {
+    pub tenant: TenantContext,
+    pub memory_id: Uuid,
+    /// The corrected memory, stored as given.
+    pub content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CorrectMemoryOutput {
+    /// The memory that is current now.
+    pub memory: Fact,
+    /// The corrected memory, kept as history.
+    pub replaced_memory_id: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

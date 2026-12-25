@@ -158,7 +158,8 @@ quality tier `compatible-unvalidated`.
   the store as history (`include_history`), but it no longer appears in search or context. This was observed in
   evaluation, rarely.
 - **Missed corrections.** Often the classifier still adds a correction as a new fact, so the old and new values both
-  stay current. This remains the most common failure.
+  stay current. This remains the most common failure. When you know which memory is wrong, correct it by id
+  ([api-reference.md](api-reference.md)); that does not depend on a model.
 - **English-only heuristics.** The value guard's normaliser and the `change_marker` change words assume English.
 - **Cost.** The semantic matcher adds one vector search and up to 20 row reads per candidate (more when superseded
   facts are among the nearest) and offers more related facts to the classifier; a near-duplicate that the value guard keeps can cost one classifier call. With the skip

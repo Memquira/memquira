@@ -175,7 +175,10 @@ impl MemoryEngine {
             .iter()
             .enumerate()
             .map(|(index, result)| {
-                Candidate::from_episode(&result.episode, result.score, index + 1)
+                let mut candidate =
+                    Candidate::from_episode(&result.episode, result.score, index + 1);
+                candidate.corrections = result.corrections.clone();
+                candidate
             })
             .collect();
         Ok(merge_by_vector_score(fact_candidates, episode_candidates))

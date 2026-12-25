@@ -12,7 +12,7 @@ import httpx
 
 from . import _base
 from ._base import DEFAULT_MAX_RETRIES, DEFAULT_MAX_RETRY_WAIT, DEFAULT_TIMEOUT, MessagesInput, RequestSpec
-from .models import AddResult, Memory, MemoryContext, MemoryPage, Readiness, SearchHit, VersionInfo
+from .models import AddResult, CorrectResult, Memory, MemoryContext, MemoryPage, Readiness, SearchHit, VersionInfo
 
 T = TypeVar("T")
 
@@ -221,6 +221,16 @@ class Memquira(_ClientCore):
                 return
             cursor = page.next_cursor
 
+    def correct(self, user_id: str, memory_id: str, content: str) -> CorrectResult:
+        """Replace one current memory with ``content``, stored as given (no language model rewrites it).
+
+        The old memory stays as history. Search, lists and context return only the new one. Repeating a correction
+        that succeeded returns the same memory. ``ConflictError`` with code ``MEMORY_ALREADY_REPLACED`` means the
+        memory is no longer current; ``details["current_memory_id"]`` names its current version, if there is one.
+        Needs Memquira 0.5.0 or newer.
+        """
+        return self._send(_base.correct_spec(user_id, memory_id, content))
+
     def delete(self, user_id: str, memory_id: str) -> bool:
         """Delete one memory. Deleting it again succeeds; an id the user never had raises ``NotFoundError``."""
         return self._send(_base.delete_spec(user_id, memory_id))
@@ -333,6 +343,9 @@ class UserMemory:
         return self._client.iter_memories(
             self.user_id, page_size=page_size, memory_type=memory_type, query=query, include_history=include_history
         )
+
+    def correct(self, memory_id: str, content: str) -> CorrectResult:
+        return self._client.correct(self.user_id, memory_id, content)
 
     def delete(self, memory_id: str) -> bool:
         return self._client.delete(self.user_id, memory_id)
@@ -495,6 +508,10 @@ class AsyncMemquira(_ClientCore):
                 return
             cursor = page.next_cursor
 
+    async def correct(self, user_id: str, memory_id: str, content: str) -> CorrectResult:
+        """See ``Memquira.correct``."""
+        return await self._send(_base.correct_spec(user_id, memory_id, content))
+
     async def delete(self, user_id: str, memory_id: str) -> bool:
         """See ``Memquira.delete``."""
         return await self._send(_base.delete_spec(user_id, memory_id))
@@ -602,6 +619,9 @@ class AsyncUserMemory:
         return self._client.iter_memories(
             self.user_id, page_size=page_size, memory_type=memory_type, query=query, include_history=include_history
         )
+
+    async def correct(self, memory_id: str, content: str) -> CorrectResult:
+        return await self._client.correct(self.user_id, memory_id, content)
 
     async def delete(self, memory_id: str) -> bool:
         return await self._client.delete(self.user_id, memory_id)

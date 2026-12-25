@@ -297,10 +297,6 @@ impl<'a> JournalSession<'a> {
     /// Commits the operation (the request succeeded) with the receipt of `output` when the
     /// request has a stable identity. On an error the caller rolls back.
     pub(super) async fn commit(&mut self, output: &AddMemoryOutput) -> MemquiraResult<()> {
-        let Some(journal) = &self.engine.ingest_journal else {
-            self.armed = false;
-            return Ok(());
-        };
         let receipt = self.request_key.as_ref().and_then(|key| {
             let result = ReceiptResult {
                 output: AddMemoryOutput {
@@ -318,6 +314,18 @@ impl<'a> JournalSession<'a> {
                     result,
                 })
         });
+        self.commit_with_receipt(receipt).await
+    }
+
+    /// [`Self::commit`] with the receipt already built, or none.
+    pub(super) async fn commit_with_receipt(
+        &mut self,
+        receipt: Option<IngestReceipt>,
+    ) -> MemquiraResult<()> {
+        let Some(journal) = &self.engine.ingest_journal else {
+            self.armed = false;
+            return Ok(());
+        };
         if self.begun {
             self.committing = true;
             journal
@@ -850,7 +858,7 @@ impl MemoryEngine {
         .await;
     }
 
-    fn lifecycle_context(&self) -> LifecycleContext<'_> {
+    pub(super) fn lifecycle_context(&self) -> LifecycleContext<'_> {
         LifecycleContext {
             fact_store: self.fact_store.as_ref(),
             vector_store: self.vector_store.as_ref(),

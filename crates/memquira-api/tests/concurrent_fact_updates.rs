@@ -10,14 +10,15 @@
 mod qdrant_cleanup;
 
 use memquira_core::lifecycle::{LifecycleApplyResult, LifecycleContext, apply_fact_operation};
-use memquira_core::ports::{VectorStore, VectorWriteIntent};
+use memquira_core::ports::{IngestJournalStore, VectorStore, VectorWriteIntent};
 use memquira_core::{
-    CandidateFact, FactOperation, FactOperationDecision, FactStore, MemoryType, TenantContext,
-    VectorRecord,
+    CandidateFact, CorrectMemoryInput, DeleteMemoryInput, FactOperation, FactOperationDecision,
+    FactStore, IngestJournalComponents, MemoryEngine, MemoryType, TenantContext, VectorRecord,
 };
-use memquira_providers::MockEmbeddingProvider;
+use memquira_providers::{MockEmbeddingProvider, MockLlmProvider};
 use memquira_storage::{
     FACT_PAYLOAD_INDEXES, MockFactStore, QdrantVectorStore, QdrantWriteMode, SqliteFactStore,
+    SqliteIngestJournalStore,
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -568,5 +569,170 @@ async fn concurrent_updates_from_two_processes_postgres() {
     };
     for mode in ["legacy", "optimized"] {
         multi_process_case(database.clone(), mode).await;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Corrections (POST .../memories/{id}/correct) at the same time, over the same real stores.
+
+/// All points of a user: fact id -> contents.
+async fn user_points(
+    url: &str,
+    collection: &str,
+    t: &TenantContext,
+) -> BTreeMap<String, Vec<String>> {
+    use qdrant_client::qdrant::{Condition, Filter, ScrollPointsBuilder};
+    let client = qdrant_client::Qdrant::from_url(url)
+        .skip_compatibility_check()
+        .build()
+        .unwrap();
+    let mut points: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for point in client
+        .scroll(
+            ScrollPointsBuilder::new(collection)
+                .filter(Filter::must([
+                    Condition::matches("org_id", t.org_id.clone()),
+                    Condition::matches("user_id", t.user_id.clone()),
+                ]))
+                .limit(100)
+                .with_payload(true),
+        )
+        .await
+        .unwrap()
+        .result
+    {
+        let text = |key: &str| {
+            let value = point.payload.get(key).and_then(|v| v.as_str());
+            value.map(|s| s.to_string()).unwrap_or_default()
+        };
+        points
+            .entry(text("fact_id"))
+            .or_default()
+            .push(text("content"));
+    }
+    points
+}
+
+async fn correction_stores() -> (
+    Arc<dyn FactStore>,
+    Arc<dyn IngestJournalStore>,
+    Option<tempfile::TempDir>,
+) {
+    #[cfg(feature = "postgres")]
+    if let Ok(database) = memquira_common::env::var("MEMQUIRA_TEST_POSTGRES_URL") {
+        let facts = memquira_storage::PostgresFactStore::connect(&database)
+            .await
+            .unwrap();
+        let journal = memquira_storage::PostgresIngestJournalStore::new(facts.pool());
+        return (Arc::new(facts), Arc::new(journal), None);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("corrections.db");
+    let facts = SqliteFactStore::connect(&format!("sqlite://{}?mode=rwc", path.display()))
+        .await
+        .unwrap();
+    let journal = SqliteIngestJournalStore::new(facts.pool());
+    (Arc::new(facts), Arc::new(journal), Some(dir))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn simultaneous_corrections_leave_one_current_memory_and_its_point() {
+    let Some(url) = qdrant_url() else {
+        eprintln!("skipping: MEMQUIRA_TEST_QDRANT_URL not set");
+        return;
+    };
+    for mode in [QdrantWriteMode::Legacy, QdrantWriteMode::Optimized] {
+        let collection = format!("memquira_t4_correct_{}", Uuid::new_v4().simple());
+        let _owned_collection = qdrant_cleanup::TestCollections::owning(&collection);
+        let vectors = Arc::new(qdrant_store(&url, &collection, mode).await);
+        let (facts, journal, _dir) = correction_stores().await;
+        // Two engines over the same stores, as two server processes would be.
+        let engines: Vec<MemoryEngine> = (0..2)
+            .map(|_| {
+                MemoryEngine::new(
+                    facts.clone(),
+                    vectors.clone(),
+                    Arc::new(MockLlmProvider::new()),
+                    Arc::new(MockEmbeddingProvider::new(DIMENSIONS)),
+                )
+                .with_ingest_journal(Some(IngestJournalComponents::new(journal.clone())))
+            })
+            .collect();
+        let correct = |n: usize, t: &TenantContext, memory_id: Uuid, content: String| {
+            let (engine, tenant) = (engines[n % 2].clone(), t.clone());
+            tokio::spawn(async move {
+                engine
+                    .correct_memory(CorrectMemoryInput {
+                        tenant,
+                        memory_id,
+                        content,
+                    })
+                    .await
+            })
+        };
+
+        for round in 0..5 {
+            let t = tenant(
+                "org_correct",
+                &format!("user_{round}_{}", Uuid::new_v4().simple()),
+            );
+            let old = seed(&url, &collection, facts.as_ref(), mode, &t, 1).await[0];
+
+            // Eight requests: four different texts, each sent twice.
+            let requests: Vec<_> = (0..8)
+                .map(|n| correct(n, &t, old, format!("value {}", n / 2)))
+                .collect();
+            let mut winners = Vec::new();
+            for request in requests {
+                match request.await.unwrap() {
+                    Ok(done) => winners.push(done.memory),
+                    Err(memquira_common::MemquiraError::Conflict(_)) => {}
+                    Err(error) => panic!("{mode:?} round {round}: {error}"),
+                }
+            }
+            assert!(
+                !winners.is_empty(),
+                "{mode:?} round {round}: none succeeded"
+            );
+            let current = winners[0].clone();
+            assert!(winners.iter().all(|fact| fact.id == current.id));
+
+            // The winning text again: the same memory. A losing one: refused.
+            let again = correct(0, &t, old, current.content.clone()).await.unwrap();
+            assert_eq!(again.unwrap().memory.id, current.id);
+            let late = correct(1, &t, old, "a later value".to_string());
+            assert!(late.await.unwrap().is_err());
+
+            let row = facts.get_fact(&t, old).await.unwrap().unwrap();
+            assert_eq!(row.superseded_by, Some(current.id));
+            let points = user_points(&url, &collection, &t).await;
+            assert_eq!(
+                points.get(&current.id.to_string()),
+                Some(&vec![current.content.clone()]),
+                "{mode:?} round {round}: {points:?}"
+            );
+            // No trace of a losing request: only the two versions can have a point.
+            assert!(
+                points
+                    .keys()
+                    .all(|id| *id == current.id.to_string() || *id == old.to_string()),
+                "{mode:?} round {round}: {points:?}"
+            );
+
+            // After the current memory is deleted, a resent correction brings nothing back.
+            engines[0]
+                .delete_memory(DeleteMemoryInput {
+                    tenant: t.clone(),
+                    memory_id: current.id,
+                })
+                .await
+                .unwrap();
+            let resent = correct(1, &t, old, current.content.clone()).await.unwrap();
+            assert!(resent.is_err());
+            assert!(facts.get_fact(&t, current.id).await.unwrap().is_none());
+            let points = user_points(&url, &collection, &t).await;
+            assert!(!points.contains_key(&current.id.to_string()), "{points:?}");
+        }
+        drop_collection(&url, &collection).await;
     }
 }

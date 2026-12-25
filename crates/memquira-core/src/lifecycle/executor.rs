@@ -217,7 +217,7 @@ async fn apply_update(
         .ok_or_else(|| MemquiraError::NotFound("memory not found".to_string()))?;
 
     let updated = merge_candidate_into_fact(&existing, candidate)?;
-    let stored = update_with_vector(ctx, tenant, updated).await?;
+    let stored = update_with_vector(ctx, tenant, updated, existing.is_active()).await?;
     Ok(LifecycleApplyResult::Updated {
         previous: existing,
         updated: stored,
@@ -272,7 +272,7 @@ pub async fn apply_update_with_content(
         .ok_or_else(|| MemquiraError::NotFound("memory not found".to_string()))?;
     let mut updated = merge_candidate_into_fact(&existing, candidate)?;
     updated.content = content.to_string();
-    let stored = update_with_vector(ctx, tenant, updated).await?;
+    let stored = update_with_vector(ctx, tenant, updated, existing.is_active()).await?;
     Ok(LifecycleApplyResult::Updated {
         previous: existing,
         updated: stored,
@@ -301,7 +301,13 @@ pub async fn apply_invalidate(
     }
     invalidated.superseded_at = Some(superseded_at);
     invalidated.updated_at = superseded_at;
-    let stored = ctx.fact_store.update_fact(tenant, invalidated).await?;
+    let stored = if existing.is_active() {
+        ctx.fact_store
+            .update_current_fact(tenant, invalidated)
+            .await?
+    } else {
+        ctx.fact_store.update_fact(tenant, invalidated).await?
+    };
     Ok((existing, stored))
 }
 
@@ -329,7 +335,7 @@ pub(crate) async fn restore_fact(
     tenant: &TenantContext,
     before: Fact,
 ) -> MemquiraResult<Fact> {
-    update_with_vector(ctx, tenant, before).await
+    update_with_vector(ctx, tenant, before, false).await
 }
 
 /// Rounds an UPDATE may take to reach one current point per fact under concurrent updates of the
@@ -341,15 +347,21 @@ const MAX_UPDATE_SETTLE_ROUNDS: usize = 8;
 /// The replacement embedding is computed and checked BEFORE the fact row or any vector changes:
 /// a provider failure leaves both stores as they were. This does not make
 /// SQL and Qdrant transactional; a vector-store failure after the row update still leaves them
-/// apart.
+/// apart. `only_while_current`: the fact was current when it was read, so a correction made
+/// meanwhile fails the update instead of being undone by it.
 async fn update_with_vector(
     ctx: &LifecycleContext<'_>,
     tenant: &TenantContext,
     updated: Fact,
+    only_while_current: bool,
 ) -> MemquiraResult<Fact> {
     let embedding = checked_embedding(ctx, &updated.content).await?;
     let embedded_text = updated.content.clone();
-    let stored = ctx.fact_store.update_fact(tenant, updated.clone()).await?;
+    let stored = if only_while_current {
+        ctx.fact_store.update_current_fact(tenant, updated).await?
+    } else {
+        ctx.fact_store.update_fact(tenant, updated).await?
+    };
     // From here a failure leaves the updated row with an old or missing point.
     counted_write(
         "fact_update",

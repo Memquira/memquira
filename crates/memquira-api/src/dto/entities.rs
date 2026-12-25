@@ -200,6 +200,8 @@ pub struct EntityRelationResponse {
     pub relation: String,
     pub target_entity_id: Uuid,
     pub target_name: Option<String>,
+    /// Stated by a current memory. `false`: the memory was replaced or is invalid.
+    pub active: bool,
     pub valid_at: Option<DateTime<Utc>>,
     pub invalid_at: Option<DateTime<Utc>>,
     pub source_fact_id: Option<Uuid>,
@@ -240,6 +242,7 @@ impl From<EntityDetail> for EntityDetailResponse {
                     relation: view.relation.relation,
                     target_entity_id: view.relation.target_entity_id,
                     target_name: view.target_name,
+                    active: view.active,
                     valid_at: view.relation.valid_at,
                     invalid_at: view.relation.invalid_at,
                     source_fact_id: view.relation.source_fact_id,

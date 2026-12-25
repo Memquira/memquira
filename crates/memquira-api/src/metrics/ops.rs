@@ -73,6 +73,10 @@ pub fn record_fact_outcomes(output: &memquira_core::AddMemoryOutput) {
     }
 }
 
+pub fn record_memory_correct(status: &str) {
+    counter!("memcore_memory_correct_total", "status" => status.to_string()).increment(1);
+}
+
 pub fn record_memory_delete(status: &str) {
     counter!("memcore_memory_delete_total", "status" => status.to_string()).increment(1);
 }

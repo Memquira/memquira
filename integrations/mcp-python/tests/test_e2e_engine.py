@@ -83,6 +83,41 @@ async def call(client: Client, tool: str, args: dict[str, Any]) -> tuple[bool, d
     return result.is_error, json.loads(result.content[0].text)
 
 
+async def test_correcting_a_memory_reaches_every_tool_and_a_new_session() -> None:
+    uid = user("correct")
+    async with mcp_server(uid) as client:
+        err, stored = await call(client, "remember", {"content": f"Project {RUN} uses PostgreSQL 16."})
+        assert not err and stored["memories"], stored
+        old = stored["memories"][0]["id"]
+        new_text = f"Project {RUN} uses PostgreSQL 17."
+        err, done = await call(client, "correct_memory", {"memory_id": old, "content": new_text})
+        assert not err, done
+        new = done["memory"]["id"]
+        assert done["memory"]["content"] == new_text and done["replaced_memory_id"] == old and new != old
+        err, again = await call(client, "correct_memory", {"memory_id": old, "content": new_text})
+        assert not err and again["memory"]["id"] == new
+        err, late = await call(client, "correct_memory", {"memory_id": old, "content": "Something else."})
+        assert err and late["error"]["code"] == "MEMORY_ALREADY_REPLACED" and new in late["error"]["message"]
+
+    async with mcp_server(uid) as client:
+        err, listed = await call(client, "list_memories", {"limit": 50})
+        ids = {m["id"] for m in listed["memories"]}
+        assert not err and new in ids and old not in ids
+        err, found = await call(client, "search_memory", {"query": f"project {RUN} PostgreSQL"})
+        ids = {m["id"] for m in found["results"]}
+        assert not err and new in ids and old not in ids
+        err, ctx = await call(client, "get_context", {"query": f"Which PostgreSQL does project {RUN} use?"})
+        assert not err and new_text.rstrip(".") in ctx["context"]
+        for line in ctx["context"].splitlines():
+            assert "PostgreSQL 16" not in line or "[Outdated:" in line
+        err, history = await call(client, "list_memories", {"limit": 50, "include_history": True})
+        assert not err and {old, new} <= {m["id"] for m in history["memories"]}
+
+    async with mcp_server(user("correct-other")) as other:
+        err, _ = await call(other, "correct_memory", {"memory_id": new, "content": "Taken over."})
+        assert err
+
+
 async def test_full_lifecycle_across_processes() -> None:
     uid = user("life")
     fact = f"Our project {RUN} uses PostgreSQL, Rust and Axum, and we prefer integration tests over excessive mocking."

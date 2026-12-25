@@ -7,6 +7,7 @@ asynchronous versions. It covers the operations an application or agent needs:
 - search memories;
 - build a prompt context;
 - list memories;
+- correct one memory;
 - delete one memory;
 - erase a user.
 
@@ -68,6 +69,7 @@ async with AsyncMemquira() as client:
 | `search(user_id, query, *, limit, memory_types, include_history, retrieval_mode)` | `POST /api/v1/memories/search` | `MemoryRead` |
 | `context(user_id, query, *, token_budget, include_items, packing, exclude_message_ids)` | `POST /api/v1/memories/context` | `MemoryRead` |
 | `list_memories(user_id, *, limit, cursor, memory_type, query, include_history)`, `iter_memories(...)` | `GET /api/v1/users/{user_id}/memories` | `MemoryRead` |
+| `correct(user_id, memory_id, content)` | `POST /api/v1/users/{user_id}/memories/{memory_id}/correct` | `MemoryWrite` |
 | `delete(user_id, memory_id)` | `DELETE /api/v1/users/{user_id}/memories/{memory_id}` | `MemoryDelete` |
 | `forget_user(user_id)` | `DELETE /api/v1/users/{user_id}` | `UserDelete` |
 | `version()`, `ready()` | `GET /api/v1/version`, `GET /health/ready` | none |
@@ -81,7 +83,7 @@ application, store the finished turn after replying, not before.
 
 ## Current memories and history
 
-When new information replaces a stored memory, the server keeps the old one as history. `search`, `context` and
+When a memory is replaced, the server keeps the old one as history. `search`, `context` and
 `list_memories` return current memories. `search` and `list_memories` also return the superseded ones with
 `include_history=True`; those have a `lifecycle`, current memories have none:
 
@@ -92,6 +94,19 @@ for memory in alice.iter_memories(include_history=True):
     else:
         print(f"{memory.lifecycle.status}:", memory.content, "-> replaced by", memory.lifecycle.superseded_by)
 ```
+
+`correct` replaces a memory you found by its id with the exact text you pass; the old one becomes history:
+
+```python
+done = client.correct("alice", memory.id, "Alice lives in Oslo.")
+print(done.memory.id, "replaced", done.replaced_memory_id)
+```
+
+It changes only the memory you name. Memquira does not reliably detect by itself that a newly added message
+contradicts an older memory, so call `correct` when your application or its user knows.
+
+It needs Memquira 0.5.0 or newer; an older server answers `NotFoundError` and changes nothing. If the memory was already replaced by something else, it raises `ConflictError`
+with code `MEMORY_ALREADY_REPLACED`, and `details["current_memory_id"]` names the version to correct instead.
 
 A superseded memory has its own id. `delete` removes one memory, so to remove everything a user said about something,
 delete the matching superseded memories too.
@@ -120,8 +135,8 @@ Do not send the same messages from two places at once; resend them only after th
 The client retries automatically, up to `max_retries` times (default 2):
 
 - **429:** always, after the server's `Retry-After`.
-- **503:** only for requests that are safe to repeat. Reads and deletes are always safe (deleting something
-  already deleted succeeds again), and `add` is safe when every message has a `message_id`.
+- **503:** only for requests that are safe to repeat. Reads, corrections and deletes are always safe (repeating
+  one that already happened succeeds again), and `add` is safe when every message has a `message_id`.
 - **Connection failures before the request was sent:** always.
 - **Timeouts and dropped connections after sending:** only for requests that are safe to repeat.
 

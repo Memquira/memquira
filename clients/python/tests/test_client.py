@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 from conftest import BASE, KEY, ORG, err, ok
@@ -190,6 +192,29 @@ def test_path_segments_are_encoded(make_client):
     client, rec = make_client([ok({"status": "ok", "deleted": True})])
     assert client.delete("team/alice smith", "f/1") is True
     assert rec.requests[0].url.raw_path == b"/api/v1/users/team%2Falice%20smith/memories/f%2F1"
+
+
+def test_correct(make_client):
+    memory = {"id": "m2", "content": "Lives in Oslo", "memory_type": "Profile", "confidence": 1.0, "importance": 0.5}
+    lost = ok({"error": {"code": "OVERLOADED", "message": "busy"}}, status=503)
+    client, rec = make_client([lost, ok({"status": "success", "memory": memory, "replaced_memory_id": "m1"})])
+    done = client.for_user("team/alice").correct("m1", "Lives in Oslo")
+    assert (done.memory.id, done.memory.content, done.replaced_memory_id) == ("m2", "Lives in Oslo", "m1")
+    assert len(rec.requests) == 2  # safe to repeat
+    assert rec.requests[1].method == "POST"
+    assert rec.requests[1].url.raw_path == b"/api/v1/users/team%2Falice/memories/m1/correct"
+    assert json.loads(rec.requests[1].content) == {"content": "Lives in Oslo"}
+    with pytest.raises(ValueError):
+        client.correct("alice", "m1", " ")
+
+
+def test_correct_of_a_replaced_memory_names_the_current_one(make_client):
+    error = {"code": "MEMORY_ALREADY_REPLACED", "message": "x", "details": {"current_memory_id": "m2"}}
+    client, _ = make_client([ok({"error": error}, status=409)])
+    with pytest.raises(ConflictError) as caught:
+        client.correct("alice", "m1", "Lives in Oslo")
+    assert caught.value.code == "MEMORY_ALREADY_REPLACED"
+    assert caught.value.details == {"current_memory_id": "m2"}
 
 
 def test_forget_user(make_client):

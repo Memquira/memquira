@@ -72,6 +72,8 @@ pub struct EntityRelationView {
     pub relation: EntityRelation,
     pub source_name: Option<String>,
     pub target_name: Option<String>,
+    /// Still stated by a current memory; `false` once that memory was replaced or is invalid.
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -573,8 +575,12 @@ impl MemoryEngine {
             return Ok(None);
         };
         let mut facts = Vec::new();
+        // Whether each source memory is current; no entry for a deleted one.
+        let mut active: HashMap<Uuid, Option<bool>> = HashMap::new();
         for link in components.store.links_for_entity(tenant, entity_id).await? {
-            if let Some(fact) = self.fact_store.get_fact(tenant, link.fact_id).await? {
+            let fact = self.fact_store.get_fact(tenant, link.fact_id).await?;
+            active.insert(link.fact_id, fact.as_ref().map(Fact::is_active));
+            if let Some(fact) = fact {
                 facts.push(EntityFactView {
                     fact_id: fact.id,
                     role: link.role,
@@ -593,6 +599,18 @@ impl MemoryEngine {
             .relations_for_entity(tenant, entity_id)
             .await?
         {
+            let mut is_active = relation.invalid_at.is_none_or(|at| at > Utc::now());
+            if let Some(fact_id) = relation.source_fact_id {
+                if let std::collections::hash_map::Entry::Vacant(slot) = active.entry(fact_id) {
+                    let fact = self.fact_store.get_fact(tenant, fact_id).await?;
+                    slot.insert(fact.as_ref().map(Fact::is_active));
+                }
+                match active[&fact_id] {
+                    Some(current) => is_active &= current,
+                    // Its memory was deleted while the relation was being stored.
+                    None => continue,
+                }
+            }
             for id in [relation.source_entity_id, relation.target_entity_id] {
                 if let std::collections::hash_map::Entry::Vacant(slot) = names.entry(id) {
                     let name = components
@@ -606,6 +624,7 @@ impl MemoryEngine {
             relations.push(EntityRelationView {
                 source_name: names[&relation.source_entity_id].clone(),
                 target_name: names[&relation.target_entity_id].clone(),
+                active: is_active,
                 relation,
             });
         }

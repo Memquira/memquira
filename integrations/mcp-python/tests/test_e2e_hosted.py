@@ -109,6 +109,30 @@ async def test_lifecycle_through_the_hosted_api() -> None:
         assert not set(ids) & {m["id"] for m in listed["memories"]}
 
 
+async def test_correction_through_the_hosted_api() -> None:
+    async with hosted(str(TOKEN)) as client:
+        _, stored = await call(client, "remember", {"content": f"Service {RUN} listens on port 8080."})
+        old = stored["memories"][0]["id"]
+        new = {"memory_id": old, "content": f"Service {RUN} listens on port 9090."}
+        err, done = await call(client, "correct_memory", new)
+        assert not err, done
+        current = done["memory"]["id"]
+        assert current != old
+        err, again = await call(client, "correct_memory", new)
+        assert not err and again["memory"]["id"] == current  # repeated: the same memory
+        err, late = await call(client, "correct_memory", {"memory_id": old, "content": "Another port."})
+        assert err and late["error"]["code"] == "MEMORY_ALREADY_REPLACED" and current in json.dumps(late)
+        _, listed = await call(client, "list_memories", {"limit": 50})
+        ids = {m["id"] for m in listed["memories"]}
+        assert current in ids and old not in ids
+        _, ctx = await call(client, "get_context", {"query": f"Which port does service {RUN} use?"})
+        assert "9090" in ctx["context"]
+        for mid in (current, old):
+            await call(client, "delete_memory", {"memory_id": mid})
+        err, gone = await call(client, "correct_memory", new)
+        assert err and gone["error"]["status"] == 404  # deleted data does not come back
+
+
 async def test_identity_injection_is_refused() -> None:
     async with hosted(str(TOKEN)) as client:
         for tool, args in [
@@ -128,6 +152,8 @@ async def test_read_only_token() -> None:
         assert out["error"]["message"].startswith("Nothing was stored")
         err, out = await call(client, "delete_memory", {"memory_id": str(uuid.uuid4())})
         assert err and out["error"]["status"] == 403
+        err, out = await call(client, "correct_memory", {"memory_id": str(uuid.uuid4()), "content": "x"})
+        assert err and out["error"]["status"] == 403
         err, _ = await call(client, "list_memories", {})
         assert not err
 
@@ -142,8 +168,10 @@ async def test_accounts_are_isolated() -> None:
             _, found = await call(b, "search_memory", {"query": f"codename Plover-{RUN}"})
             _, listed = await call(b, "list_memories", {"limit": 50})
             err, deleted = await call(b, "delete_memory", {"memory_id": mine})
+            err_correct, corrected = await call(b, "correct_memory", {"memory_id": mine, "content": "Taken over."})
         assert found["count"] == 0 and mine not in {m["id"] for m in listed["memories"]}
         assert err and deleted["error"]["status"] == 404
+        assert err_correct and corrected["error"]["status"] == 404
     finally:
         async with hosted(str(TOKEN)) as a:
             await call(a, "delete_memory", {"memory_id": mine})

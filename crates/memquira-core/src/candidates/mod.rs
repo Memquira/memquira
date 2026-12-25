@@ -81,6 +81,9 @@ pub struct Candidate {
     /// score cache records it). `None` without a reranker, below the window, or on a fallback.
     #[serde(default)]
     pub rerank_score: Option<f32>,
+    /// An episode's statements that are no longer current; empty for a fact.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub corrections: Vec<crate::EpisodeCorrection>,
 }
 
 impl Candidate {
@@ -102,6 +105,7 @@ impl Candidate {
             observed_at: result.structure.observed_at,
             query_index: 0,
             rerank_score: None,
+            corrections: Vec::new(),
         })
     }
 
@@ -121,6 +125,7 @@ impl Candidate {
             observed_at: episode.observed_at,
             query_index: 0,
             rerank_score: None,
+            corrections: Vec::new(),
         }
     }
 
@@ -289,6 +294,7 @@ mod tests {
             observed_at: None,
             query_index: 0,
             rerank_score: None,
+            corrections: Vec::new(),
         }
     }
 

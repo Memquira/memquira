@@ -108,14 +108,39 @@ pub fn timestamp_text(candidate: &Candidate) -> String {
 }
 
 /// The text after the timestamp: a fact's content; for an episode `"<speaker>: <content>"`, or the
-/// content alone when the message has no speaker.
+/// content alone when the message has no speaker. A statement of the message that is no longer
+/// current is followed by ` [Outdated: <old>. Corrected to: <new>]`.
 pub fn item_text(candidate: &Candidate) -> String {
-    match (candidate.kind, candidate.speaker.as_deref().map(str::trim)) {
+    let mut text = match (candidate.kind, candidate.speaker.as_deref().map(str::trim)) {
         (CandidateKind::Episode, Some(speaker)) if !speaker.is_empty() => {
             format!("{speaker}: {}", candidate.content)
         }
         _ => candidate.content.clone(),
+    };
+    for note in &candidate.corrections {
+        text.push_str(" [Outdated: ");
+        text.push_str(&note_text(&note.outdated));
+        if let Some(current) = &note.current {
+            text.push_str(". Corrected to: ");
+            text.push_str(&note_text(current));
+        }
+        text.push(']');
     }
+    text
+}
+
+/// Longest statement quoted in a correction note, in characters.
+const NOTE_MAX_CHARS: usize = 300;
+
+/// A statement on one line, without its final full stop, cut at [`NOTE_MAX_CHARS`].
+fn note_text(statement: &str) -> String {
+    let line = statement.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = line.trim_end_matches('.');
+    if line.chars().count() <= NOTE_MAX_CHARS {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(NOTE_MAX_CHARS).collect();
+    format!("{cut}...")
 }
 
 /// The episode / fact text exactly as the reference harness rendered it: an episode is always
@@ -1078,6 +1103,7 @@ mod evidence_packing_tests {
             observed_at: None,
             query_index: 0,
             rerank_score: None,
+            corrections: Vec::new(),
         }
     }
 
@@ -1097,6 +1123,7 @@ mod evidence_packing_tests {
             observed_at: Some(Utc.with_ymd_and_hms(2031, 3, 3, 9, 15, 0).unwrap()),
             query_index: 0,
             rerank_score: None,
+            corrections: Vec::new(),
         }
     }
 
@@ -1299,6 +1326,7 @@ mod line_label_tests {
             observed_at: observed.then(|| Utc.with_ymd_and_hms(2031, 3, 3, 9, 15, 0).unwrap()),
             query_index: 0,
             rerank_score: None,
+            corrections: Vec::new(),
         }
     }
 

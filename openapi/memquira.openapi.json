@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "0.4.1"
+    "version": "0.5.0"
   },
   "paths": {
     "/api/v1/admin/jobs": {
@@ -3872,6 +3872,155 @@
         ]
       }
     },
+    "/api/v1/users/{user_id}/memories/{memory_id}/correct": {
+      "post": {
+        "tags": [
+          "Memories"
+        ],
+        "summary": "Correct one memory: the given text becomes the current memory and the old one becomes history.",
+        "description": "No language model is called; the text is stored as given and embedded once. If the text is\nalready another current memory, the old one is linked to that memory instead of storing a copy.\nSearch, lists and context then return only the new memory; `include_history` also returns the\nold one. The original message stays searchable with a note naming the outdated statement,\nunless it says nothing else. Repeating a successful correction returns the same memory.",
+        "operationId": "correct_user_memory",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "User identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memory_id",
+            "in": "path",
+            "description": "Id of the memory to correct (UUID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Organization-ID",
+            "in": "header",
+            "description": "Organization tenant id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "org_123"
+          },
+          {
+            "name": "X-Request-ID",
+            "in": "header",
+            "description": "Optional request correlation id",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectMemoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The memory was corrected, or this exact correction was already made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectMemoryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error: empty, too long, or the same as the current text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Memory not found: unknown, deleted, or another user's or organization's (indistinguishable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`MEMORY_ALREADY_REPLACED`: the memory is no longer current; `details.current_memory_id` names its current version when there is one. `CONFLICT`: another request is changing it; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit or quota exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The embedding provider failed; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/users/{user_id}/memory-events": {
       "get": {
         "tags": [
@@ -5011,6 +5160,13 @@
           "content": {
             "type": "string"
           },
+          "corrections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EpisodeCorrectionResponse"
+            },
+            "description": "An episode's statements that are no longer current. Omitted when there are none."
+          },
           "event_time": {
             "type": [
               "object",
@@ -5373,6 +5529,42 @@
           }
         }
       },
+      "CorrectMemoryRequest": {
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The corrected memory, at most 4,000 characters. Stored as given (secrets and personal data\nare redacted when redaction is on); no language model rewrites it.",
+            "example": "User lives in Oslo."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CorrectMemoryResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "memory",
+          "replaced_memory_id"
+        ],
+        "properties": {
+          "memory": {
+            "$ref": "#/components/schemas/MemoryItemResponse",
+            "description": "The memory that is current now."
+          },
+          "replaced_memory_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The corrected memory. It stays as history (`include_history`) until it is deleted."
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "CreateApiKeyRequest": {
         "type": "object",
         "required": [
@@ -5695,9 +5887,14 @@
           "id",
           "source_entity_id",
           "relation",
-          "target_entity_id"
+          "target_entity_id",
+          "active"
         ],
         "properties": {
+          "active": {
+            "type": "boolean",
+            "description": "Stated by a current memory. `false`: the memory was replaced or is invalid."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -5816,6 +6013,38 @@
           "other"
         ]
       },
+      "EpisodeCorrectionResponse": {
+        "type": "object",
+        "description": "A memory extracted from the message that was corrected or superseded.",
+        "required": [
+          "memory_id",
+          "outdated"
+        ],
+        "properties": {
+          "current": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_memory_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The memory that is current now; absent when it was deleted or there is none."
+          },
+          "memory_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The outdated memory, kept as history."
+          },
+          "outdated": {
+            "type": "string"
+          }
+        }
+      },
       "EpisodeSearchResultResponse": {
         "type": "object",
         "description": "One episode: a stored source message (PII-redacted when redaction is on).",
@@ -5828,6 +6057,13 @@
         "properties": {
           "content": {
             "type": "string"
+          },
+          "corrections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EpisodeCorrectionResponse"
+            },
+            "description": "Statements of this message that are no longer current. Omitted when there are none."
           },
           "episode_id": {
             "type": "string",

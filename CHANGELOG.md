@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file. The project fol
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+Correcting is explicit: a person, an application or an assistant names the memory and gives the new text. Memquira
+does **not** reliably notice by itself that a new message contradicts a stored memory. With the default settings both
+statements usually stay current. That is unchanged in this release and remains an open problem.
+
+### Added
+
+- Correct one memory: `POST /api/v1/users/{user_id}/memories/{memory_id}/correct` replaces a chosen memory with the text
+  sent, without a language model. The old memory stays as history. A repeated request changes nothing, and
+  `409 MEMORY_ALREADY_REPLACED` names the current version when another change came first. No migration.
+- Python client 0.3.0 (`memquira`): `correct()`.
+- `memquira-mcp` 0.3.0: `correct_memory`. It needs the Python client 0.3. The guidance no longer recommends deleting and
+  remembering again.
+- Episode search and candidates return `corrections` on a message whose extracted memory is no longer current.
+
+### Changed
+
+- `/memories/context` marks an outdated statement in an original message and names its replacement, and leaves out a
+  short message that says nothing else. Until now the old value came back unmarked.
+
+### Fixed
+
+- The entity detail endpoint marks each relation as `active` or not, as it does each memory. A relation stated by a
+  replaced memory looked current.
+- An update decided from an earlier read of a memory no longer makes it current again when another request superseded it
+  meanwhile; the request fails with `409 CONFLICT` and can be retried.
+
 ## [0.4.1] - 2026-12-24
 
 ### Fixed

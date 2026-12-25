@@ -18,6 +18,7 @@ from .errors import (
 from .models import (
     AddResult,
     ContextItem,
+    CorrectResult,
     IngestSummary,
     Lifecycle,
     Memory,
@@ -39,6 +40,7 @@ __all__ = [
     "BadRequestError",
     "ConflictError",
     "ContextItem",
+    "CorrectResult",
     "IngestSummary",
     "Lifecycle",
     "Memory",

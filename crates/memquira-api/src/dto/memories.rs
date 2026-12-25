@@ -1,7 +1,7 @@
 use memquira_common::MemquiraError;
 use memquira_core::{
-    AddMemoryOutput, DeleteMemoryOutput, Fact, ForgetUserOutput, ListMemoriesOutput,
-    MemorySearchResult, MemoryType, SearchMemoryOutput,
+    AddMemoryOutput, CorrectMemoryOutput, DeleteMemoryOutput, Fact, ForgetUserOutput,
+    ListMemoriesOutput, MemorySearchResult, MemoryType, SearchMemoryOutput,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -589,6 +589,34 @@ impl ListMemoryItemResponse {
                 invalid_at: fact.invalid_at,
                 deleted_at,
             }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CorrectMemoryRequest {
+    /// The corrected memory, at most 4,000 characters. Stored as given (secrets and personal data
+    /// are redacted when redaction is on); no language model rewrites it.
+    #[schema(example = "User lives in Oslo.")]
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct CorrectMemoryResponse {
+    pub status: &'static str,
+    /// The memory that is current now.
+    pub memory: MemoryItemResponse,
+    /// The corrected memory. It stays as history (`include_history`) until it is deleted.
+    pub replaced_memory_id: Uuid,
+}
+
+impl From<CorrectMemoryOutput> for CorrectMemoryResponse {
+    fn from(output: CorrectMemoryOutput) -> Self {
+        Self {
+            status: "success",
+            memory: MemoryItemResponse::from(&output.memory),
+            replaced_memory_id: output.replaced_memory_id,
         }
     }
 }

@@ -13,8 +13,8 @@ use crate::sqlite::conversions::{
 };
 use memquira_core::ports::FactSearchQuery;
 use memquira_core::ports::{
-    DedupInsert, FactFulltextQuery, FactLifecycle, FactStore, RetentionPruneResult, ScoredFact,
-    StoredFactState,
+    DedupInsert, FactFulltextQuery, FactLifecycle, FactReplacement, FactStore, ReplaceFactOutcome,
+    RetentionPruneResult, ScoredFact, StoredFactState,
 };
 
 fn storage_error(context: impl Into<String>, error: impl std::fmt::Display) -> MemquiraError {
@@ -209,6 +209,8 @@ impl SqliteFactStore {
     }
 }
 
+/// The SQL condition of a current row (neither superseded nor invalid).
+const IS_CURRENT: &str = " AND superseded_at IS NULL AND invalid_at IS NULL";
 /// The partial unique index of migration 15; the conflict target must match it.
 const DEDUP_CONFLICT: &str = "ON CONFLICT (org_id, user_id, dedup_key) WHERE dedup_key IS NOT NULL AND deleted_at IS NULL AND superseded_at IS NULL AND invalid_at IS NULL DO NOTHING";
 
@@ -222,6 +224,22 @@ impl SqliteFactStore {
         dedup_key: Option<&str>,
         deleted_at: Option<DateTime<Utc>>,
     ) -> MemquiraResult<u64> {
+        let mut conn = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|error| storage_error("failed to insert fact", error))?;
+        Self::insert_row_on(&mut conn, tenant, fact, dedup_key, deleted_at).await
+    }
+
+    /// [`Self::insert_row`] on the caller's connection (or transaction).
+    async fn insert_row_on(
+        conn: &mut sqlx::SqliteConnection,
+        tenant: &TenantContext,
+        fact: &Fact,
+        dedup_key: Option<&str>,
+        deleted_at: Option<DateTime<Utc>>,
+    ) -> MemquiraResult<u64> {
         ensure_fact_tenant(fact, tenant)?;
 
         let exists = sqlx::query_scalar::<_, i64>(
@@ -230,7 +248,7 @@ impl SqliteFactStore {
         .bind(fact.id.to_string())
         .bind(&tenant.org_id)
         .bind(&tenant.user_id)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *conn)
         .await
         .map_err(|error| storage_error("failed to check existing fact", error))?;
 
@@ -291,9 +309,80 @@ impl SqliteFactStore {
             query = query.bind(key);
         }
         let result = query
-            .execute(&self.pool)
+            .execute(&mut *conn)
             .await
             .map_err(|error| storage_error("failed to insert fact", error))?;
+
+        Ok(result.rows_affected())
+    }
+
+    /// Writes every column of the live row `fact.id`, clearing its dedup key; returns the rows
+    /// written. `condition` is a fixed extra SQL condition.
+    async fn update_row(
+        &self,
+        tenant: &TenantContext,
+        fact: &Fact,
+        condition: &'static str,
+    ) -> MemquiraResult<u64> {
+        ensure_fact_tenant(fact, tenant)?;
+
+        let structure = structure_to_columns(&fact.structure)?;
+        let sql = format!(
+            r#"
+            UPDATE facts SET
+                memory_type = ?,
+                content = ?,
+                summary = ?,
+                source = ?,
+                confidence = ?,
+                importance = ?,
+                valid_at = ?,
+                invalid_at = ?,
+                recorded_at = ?,
+                updated_at = ?,
+                metadata = ?,
+                subject = ?,
+                event_time_start = ?,
+                event_time_end = ?,
+                event_time_granularity = ?,
+                event_time_text = ?,
+                observed_at = ?,
+                session_id = ?,
+                source_message_ids = ?,
+                superseded_at = ?,
+                superseded_by = ?,
+                dedup_key = NULL
+            WHERE id = ? AND org_id = ? AND user_id = ? AND deleted_at IS NULL{condition}
+            "#
+        );
+        let result = sqlx::query(&sql)
+            .bind(memory_type_to_str(fact.memory_type))
+            .bind(&fact.content)
+            .bind(&fact.summary)
+            .bind(memory_source_to_str(fact.source))
+            .bind(fact.confidence)
+            .bind(fact.importance)
+            .bind(optional_datetime_to_str(fact.valid_at))
+            .bind(optional_datetime_to_str(fact.invalid_at))
+            .bind(datetime_to_str(fact.recorded_at))
+            .bind(datetime_to_str(fact.updated_at))
+            .bind(metadata_to_str(&fact.metadata)?)
+            .bind(structure.subject)
+            .bind(structure.event_time_start)
+            .bind(structure.event_time_end)
+            .bind(structure.event_time_granularity)
+            .bind(structure.event_time_text)
+            .bind(structure.observed_at)
+            .bind(structure.session_id)
+            .bind(structure.source_message_ids)
+            .bind(optional_datetime_to_str(fact.superseded_at))
+            .bind(fact.superseded_by.map(|id| id.to_string()))
+            .bind(fact.id.to_string())
+            .bind(&tenant.org_id)
+            .bind(&tenant.user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| storage_error("failed to update fact", error))?;
 
         Ok(result.rows_affected())
     }
@@ -349,73 +438,143 @@ impl FactStore for SqliteFactStore {
     }
 
     async fn update_fact(&self, tenant: &TenantContext, fact: Fact) -> MemquiraResult<Fact> {
-        ensure_fact_tenant(&fact, tenant)?;
-
-        let structure = structure_to_columns(&fact.structure)?;
-        let result = sqlx::query(
-            r#"
-            UPDATE facts SET
-                memory_type = ?,
-                content = ?,
-                summary = ?,
-                source = ?,
-                confidence = ?,
-                importance = ?,
-                valid_at = ?,
-                invalid_at = ?,
-                recorded_at = ?,
-                updated_at = ?,
-                metadata = ?,
-                subject = ?,
-                event_time_start = ?,
-                event_time_end = ?,
-                event_time_granularity = ?,
-                event_time_text = ?,
-                observed_at = ?,
-                session_id = ?,
-                source_message_ids = ?,
-                superseded_at = ?,
-                superseded_by = ?,
-                dedup_key = NULL
-            WHERE id = ? AND org_id = ? AND user_id = ? AND deleted_at IS NULL
-            "#,
-        )
-        .bind(memory_type_to_str(fact.memory_type))
-        .bind(&fact.content)
-        .bind(&fact.summary)
-        .bind(memory_source_to_str(fact.source))
-        .bind(fact.confidence)
-        .bind(fact.importance)
-        .bind(optional_datetime_to_str(fact.valid_at))
-        .bind(optional_datetime_to_str(fact.invalid_at))
-        .bind(datetime_to_str(fact.recorded_at))
-        .bind(datetime_to_str(fact.updated_at))
-        .bind(metadata_to_str(&fact.metadata)?)
-        .bind(structure.subject)
-        .bind(structure.event_time_start)
-        .bind(structure.event_time_end)
-        .bind(structure.event_time_granularity)
-        .bind(structure.event_time_text)
-        .bind(structure.observed_at)
-        .bind(structure.session_id)
-        .bind(structure.source_message_ids)
-        .bind(optional_datetime_to_str(fact.superseded_at))
-        .bind(fact.superseded_by.map(|id| id.to_string()))
-        .bind(fact.id.to_string())
-        .bind(&tenant.org_id)
-        .bind(&tenant.user_id)
-        .execute(&self.pool)
-        .await
-        .map_err(|error| storage_error("failed to update fact", error))?;
-
-        if result.rows_affected() == 0 {
+        if self.update_row(tenant, &fact, "").await? == 0 {
             return Err(MemquiraError::NotFound(format!(
                 "fact not found: {}",
                 fact.id
             )));
         }
-
         Ok(fact)
+    }
+
+    async fn update_current_fact(
+        &self,
+        tenant: &TenantContext,
+        fact: Fact,
+    ) -> MemquiraResult<Fact> {
+        if self.update_row(tenant, &fact, IS_CURRENT).await? == 0 {
+            return Err(MemquiraError::Conflict(
+                "the memory was changed by another request; retry the request".to_string(),
+            ));
+        }
+        Ok(fact)
+    }
+
+    async fn replace_fact(
+        &self,
+        tenant: &TenantContext,
+        target: Uuid,
+        at: DateTime<Utc>,
+        replacement: FactReplacement,
+    ) -> MemquiraResult<ReplaceFactOutcome> {
+        let failed = |error| storage_error("failed to replace fact", error);
+        // Dropped without a commit (every early return), the transaction rolls back.
+        let mut tx = self.pool.begin().await.map_err(failed)?;
+        // The first statement takes SQLite's write lock, so nothing changes until the commit.
+        let superseded = sqlx::query(&format!(
+            "UPDATE facts SET superseded_at = ?, updated_at = ? \
+                 WHERE id = ? AND org_id = ? AND user_id = ? AND deleted_at IS NULL{IS_CURRENT}"
+        ))
+        .bind(datetime_to_str(at))
+        .bind(datetime_to_str(at))
+        .bind(target.to_string())
+        .bind(&tenant.org_id)
+        .bind(&tenant.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(failed)?
+        .rows_affected()
+            > 0;
+
+        if !superseded {
+            drop(tx);
+            return Ok(match self.get_fact(tenant, target).await? {
+                Some(_) => ReplaceFactOutcome::TargetNotCurrent,
+                None => ReplaceFactOutcome::TargetMissing,
+            });
+        }
+        let replacement_id = match &replacement {
+            FactReplacement::New { fact, dedup_key } => {
+                let inserted =
+                    Self::insert_row_on(&mut tx, tenant, fact, Some(dedup_key), None).await?;
+                if inserted == 0 {
+                    tx.rollback().await.map_err(failed)?;
+                    return match self.fact_holding_dedup_key(tenant, dedup_key).await? {
+                        Some(existing_fact_id) => {
+                            Ok(ReplaceFactOutcome::Duplicate { existing_fact_id })
+                        }
+                        None => Err(MemquiraError::Conflict(
+                            "fact dedup key contended; retry the request".to_string(),
+                        )),
+                    };
+                }
+                fact.id
+            }
+            FactReplacement::Existing(id) => {
+                let current: i64 = sqlx::query_scalar(&format!(
+                    "SELECT COUNT(1) FROM facts WHERE id = ? AND org_id = ? AND user_id = ? \
+                     AND deleted_at IS NULL{IS_CURRENT}"
+                ))
+                .bind(id.to_string())
+                .bind(&tenant.org_id)
+                .bind(&tenant.user_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(failed)?;
+                if current == 0 {
+                    return Ok(ReplaceFactOutcome::ReplacementNotCurrent);
+                }
+                *id
+            }
+        };
+        sqlx::query("UPDATE facts SET superseded_by = ? WHERE id = ?")
+            .bind(replacement_id.to_string())
+            .bind(target.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(failed)?;
+        tx.commit().await.map_err(failed)?;
+        Ok(ReplaceFactOutcome::Applied)
+    }
+
+    async fn facts_citing_messages(
+        &self,
+        tenant: &TenantContext,
+        message_ids: &[String],
+        lifecycle: FactLifecycle,
+    ) -> MemquiraResult<Vec<Fact>> {
+        let mut facts: Vec<Fact> = Vec::new();
+        for chunk in message_ids.chunks(PROVENANCE_LOOKUP_CHUNK) {
+            let mut builder = QueryBuilder::<Sqlite>::new(
+                "SELECT id, org_id, user_id, memory_type, content, summary, source, confidence, importance, valid_at, invalid_at, recorded_at, updated_at, metadata, subject, event_time_start, event_time_end, event_time_granularity, event_time_text, observed_at, session_id, source_message_ids, superseded_at, superseded_by FROM facts WHERE org_id = ",
+            );
+            builder.push_bind(&tenant.org_id);
+            builder.push(" AND user_id = ");
+            builder.push_bind(&tenant.user_id);
+            builder.push(" AND deleted_at IS NULL AND source_message_ids IS NOT NULL");
+            push_lifecycle_filter(&mut builder, "", lifecycle);
+            builder.push(
+                " AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(source_message_ids) \
+                 THEN source_message_ids ELSE '[]' END) j WHERE j.type = 'text' AND j.value IN (",
+            );
+            let mut separated = builder.separated(", ");
+            for id in chunk {
+                separated.push_bind(id);
+            }
+            builder.push(")) ORDER BY recorded_at, id");
+            let rows = builder
+                .build()
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|error| storage_error("failed to read facts of messages", error))?;
+            for row in &rows {
+                let fact = parse_row(row)?;
+                if !facts.iter().any(|known| known.id == fact.id) {
+                    facts.push(fact);
+                }
+            }
+        }
+        Ok(facts)
     }
 
     async fn get_fact(
