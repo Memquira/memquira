@@ -11,10 +11,10 @@ use memquira_core::ports::{
     EntityAnnotationOutput, EntityMention, EntityStore, FactAnnotation, FactStore, RelationMention,
 };
 use memquira_core::{
-    AddMemoryInput, ApplyRetentionInput, CandidateFact, EntityComponents, EntityConfig, EntityRole,
-    EntityType, ExportUserDataInput, FactStructure, ForgetUserInput, ImportMode,
-    ImportUserDataInput, ListEntitiesInput, MemoryEngine, MemoryMessage, MemoryType, MessageRole,
-    RetentionPolicy, TenantContext,
+    AddMemoryInput, ApplyRetentionInput, CandidateFact, CorrectMemoryInput, DeleteMemoryInput,
+    EntityComponents, EntityConfig, EntityRole, EntityType, ExportUserDataInput, FactStructure,
+    ForgetUserInput, ImportMode, ImportUserDataInput, ListEntitiesInput, MemoryEngine,
+    MemoryMessage, MemoryType, MessageRole, RetentionPolicy, TenantContext,
 };
 use memquira_providers::{MockEmbeddingProvider, MockLlmProvider};
 use memquira_storage::{MockVectorStore, SqliteEntityStore, SqliteFactStore};
@@ -80,6 +80,76 @@ fn engine(facts: Arc<dyn FactStore>, entities: Arc<dyn EntityStore>) -> MemoryEn
     }))
 }
 
+/// A corrected memory's relation stays readable as history and is marked as no longer current, like
+/// the memory itself.
+async fn corrected(facts: Arc<dyn FactStore>, entities: Arc<dyn EntityStore>) {
+    let user = TenantContext::new(
+        "org_entity_lifecycle",
+        format!("user_{}", Uuid::new_v4().simple()),
+    )
+    .unwrap();
+    let engine = engine(facts, entities.clone());
+    let output = engine
+        .add_memory(AddMemoryInput {
+            tenant: user.clone(),
+            messages: vec![MemoryMessage {
+                role: MessageRole::User,
+                content: "I adopted a beagle called Biscuit.".to_string(),
+                name: Some("Ines".to_string()),
+                timestamp: None,
+                message_id: Some("m1".to_string()),
+            }],
+            metadata: json!({}),
+            session: Default::default(),
+        })
+        .await
+        .unwrap();
+    let old = output.memories[0].id;
+    let new = engine
+        .correct_memory(CorrectMemoryInput {
+            tenant: user.clone(),
+            memory_id: old,
+            content: "Ines adopted a beagle called Pepper.".to_string(),
+        })
+        .await
+        .unwrap()
+        .memory
+        .id;
+    let stored = entities.list_all_entities(&user).await.unwrap();
+    assert_eq!(stored.len(), 2);
+    for entity in &stored {
+        let detail = engine.get_entity(&user, entity.id).await.unwrap().unwrap();
+        assert_eq!((detail.facts.len(), detail.relations.len()), (1, 1));
+        assert!(!detail.facts[0].active && !detail.relations[0].active);
+        assert_eq!(detail.relations[0].relation.source_fact_id, Some(old));
+    }
+
+    // Deleting the corrected memory does not bring the old statement back.
+    engine
+        .delete_memory(DeleteMemoryInput {
+            tenant: user.clone(),
+            memory_id: new,
+        })
+        .await
+        .unwrap();
+    let detail = engine
+        .get_entity(&user, stored[0].id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!detail.relations[0].active);
+
+    // Deleting the old version removes its relation and the entities only it named.
+    engine
+        .delete_memory(DeleteMemoryInput {
+            tenant: user.clone(),
+            memory_id: old,
+        })
+        .await
+        .unwrap();
+    assert!(entities.list_all_entities(&user).await.unwrap().is_empty());
+}
+
 async fn lifecycle(facts: Arc<dyn FactStore>, entities: Arc<dyn EntityStore>) {
     let user = TenantContext::new(
         "org_entity_lifecycle",
@@ -125,6 +195,7 @@ async fn lifecycle(facts: Arc<dyn FactStore>, entities: Arc<dyn EntityStore>) {
     assert_eq!(biscuit.aliases.len(), 1);
     let detail = engine.get_entity(&user, biscuit.id).await.unwrap().unwrap();
     assert_eq!((detail.facts.len(), detail.relations.len()), (1, 1));
+    assert!(detail.facts[0].active && detail.relations[0].active);
 
     // Export and replace import: the entity layer comes back under new IDs, linked to the facts.
     let export = engine
@@ -215,7 +286,9 @@ async fn sqlite_entity_lifecycle() {
     );
     let facts = SqliteFactStore::connect(&url).await.unwrap();
     let entities = SqliteEntityStore::connect(&url).await.unwrap();
-    lifecycle(Arc::new(facts), Arc::new(entities)).await;
+    let (facts, entities) = (Arc::new(facts), Arc::new(entities));
+    corrected(facts.clone(), entities.clone()).await;
+    lifecycle(facts, entities).await;
 }
 
 #[cfg(feature = "postgres")]
@@ -232,5 +305,7 @@ async fn postgres_entity_lifecycle() {
     };
     let facts = PostgresFactStore::connect(&url).await.unwrap();
     let entities = PostgresEntityStore::connect(&url).await.unwrap();
-    lifecycle(Arc::new(facts), Arc::new(entities)).await;
+    let (facts, entities) = (Arc::new(facts), Arc::new(entities));
+    corrected(facts.clone(), entities.clone()).await;
+    lifecycle(facts, entities).await;
 }

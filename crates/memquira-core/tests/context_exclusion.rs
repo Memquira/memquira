@@ -36,6 +36,7 @@ fn cand(
         observed_at: None,
         query_index: 0,
         rerank_score: None,
+        corrections: Vec::new(),
     }
 }
 

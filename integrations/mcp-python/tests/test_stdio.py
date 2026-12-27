@@ -46,7 +46,7 @@ async def test_stdio_both_protocol_eras(mode: Any) -> None:
         assert client.protocol_version == ("2026-07-28" if mode == "auto" else "2025-11-25")
         assert client.instructions and "long-term memory" in client.instructions
         names = [t.name for t in (await client.list_tools()).tools]
-        assert names == ["remember", "search_memory", "get_context", "list_memories", "delete_memory"]
+        assert names == ["remember", "search_memory", "get_context", "list_memories", "correct_memory", "delete_memory"]
         result = await client.call_tool("search_memory", {"query": "anything"})
         assert result.is_error
         assert json.loads(result.content[0].text)["error"]["code"] == "UNREACHABLE"

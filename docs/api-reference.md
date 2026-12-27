@@ -139,6 +139,47 @@ stays in `memory_events`.
 To delete everything the user said about something, look for it with `include_history` too: deleting the current
 memory leaves its superseded versions in the history.
 
+### `POST /api/v1/users/{user_id}/memories/{memory_id}/correct` — correct one memory
+
+Scope: `MemoryWrite`. Replaces a current memory with the text you send:
+
+```json
+{"content": "User lives in Oslo."}
+```
+
+```json
+{"status": "success", "replaced_memory_id": "…",
+ "memory": {"id": "…", "content": "User lives in Oslo.", "memory_type": "Profile", "confidence": 1.0, "importance": 0.8}}
+```
+
+- **Exact text.** No language model is called. The text (at most 4,000 characters) is stored as sent, except that
+  redaction applies when it is on, and is embedded once. The new memory keeps the old one's type, importance, subject
+  and metadata, but not its dates or source messages.
+- **One current value.** Search, lists and context use the new memory at once. The old one stays as history
+  (`include_history`) with `superseded_by`, and can be deleted by its own id.
+- **All or nothing.** If the embedding provider or a store fails, the old memory stays current.
+- **Safe to repeat.** The same correction again returns the same memory. If the text is already another current memory,
+  the old one is linked to it and no copy is stored.
+- **Conflicts.** `409 MEMORY_ALREADY_REPLACED` when the memory is no longer current;
+  `error.details.current_memory_id` names its current version, if there is one. Of two different corrections made at
+  the same time, one succeeds and the other gets this answer. `409 CONFLICT`: another request is changing the memory;
+  retry.
+- `404 NOT_FOUND` for an unknown or deleted memory, or one of another user.
+
+**Explicit, not automatic.** This endpoint changes the memory you name. Storing a message that contradicts a memory
+(`POST /api/v1/memories`) is a different path: a model decides there, and with the default settings the old and the
+new statement usually both stay current. If your application knows that something is outdated, correct it by id.
+
+**Original messages.** With episodes on, the message the old memory came from stays searchable, because it can say other
+things too. Episode search and candidates return it with a `corrections` list (`memory_id`, `outdated`, `current`,
+`current_memory_id`), and `/memories/context` writes the note into the line:
+`I live in Dublin. My dentist is Dr Byrne. [Outdated: User lives in Dublin. Corrected to: User lives in Oslo]`. A short
+message that says nothing but the old statement is left out. This applies to every superseded memory, not only corrected
+ones, and needs a client `message_id` on the message (see below).
+
+With the experimental entity layer on (`MEMQUIRA_ENTITIES_ENABLED`), the old memory's relations are returned with
+`"active": false`. The corrected text is not annotated, so it adds no entities or relations.
+
 ### `DELETE /api/v1/users/{user_id}/memories/{memory_id}` — delete one memory
 
 Scope: `MemoryDelete`. Soft-deletes the fact and removes its vector. `404 NOT_FOUND` when the id does not belong to
@@ -192,7 +233,8 @@ and a `budget` breakdown. Scope: `MemoryRead`.
 - `POST /api/v1/episodes/search` — semantic search over stored source messages (needs episodes on). Scope:
   `MemoryRead`.
 - `GET /api/v1/users/{user_id}/entities`, `GET /api/v1/users/{user_id}/entities/{entity_id}` — the experimental
-  entity layer (`MEMQUIRA_ENTITIES_ENABLED`, off by default; `400` when off).
+  entity layer (`MEMQUIRA_ENTITIES_ENABLED`, off by default; `400` when off). Each fact and relation has `active`:
+  `false` when the memory that stated it was replaced or is invalid.
 
 ## Export, import and retention
 
@@ -262,6 +304,7 @@ These need no API key.
 | `VALIDATION_ERROR` / `BAD_REQUEST` | 400 | Invalid body, header or query (including a missing `X-Organization-ID`) |
 | `NOT_FOUND` | 404 | Unknown resource, or one that belongs to another user |
 | `CONFLICT`, `MESSAGE_ID_CONFLICT` | 409 | Conflicting state; a `message_id` already names a different message |
+| `MEMORY_ALREADY_REPLACED` | 409 | The memory to correct is no longer current; `details.current_memory_id` names its current version |
 | `IMPORT_ALREADY_APPLIED`, `IMPORT_ID_CONFLICT` | 409 | Append import would duplicate or collide with stored facts; nothing was imported |
 | `PAYLOAD_TOO_LARGE` | 413 | Body over `MEMQUIRA_MAX_REQUEST_BODY_BYTES` |
 | `RATE_LIMITED`, `QUOTA_EXCEEDED` | 429 | Per-organization rate limit or quota |

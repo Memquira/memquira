@@ -10,12 +10,12 @@ turns conversations into durable, per-user memories and returns the relevant one
 search results or as a prompt-ready context block. You run it yourself as one small binary next to PostgreSQL and
 Qdrant.
 
-> **Status: 0.4.1, early release.** APIs, configuration and storage formats may change before 1.0. The project
+> **Status: 0.5.0, early release.** APIs, configuration and storage formats may change before 1.0. The project
 > has not been audited by a third party. Do not store regulated or highly sensitive data in it yet.
 
 - **Persistent semantic memory:**
   - an LLM extracts durable facts from the messages your app already has;
-  - those facts stay current as users update, contradict or delete them;
+  - you or your agent can correct or delete any of them; a corrected fact is kept as history;
   - your agent recalls them by meaning across sessions.
 - **Open source, Rust-native:** one native binary under the Apache 2.0 license.
 - **Low-latency retrieval:** in our benchmark, context retrieval over 10,000 memories took 19.1 ms at p95 and search
@@ -76,6 +76,9 @@ MCP client support is listed below.
   retries safe.
 - LLM-based fact extraction with typed memories (profile, preference, project, task, ...), confidence and
   importance scores, and add / update / delete / no-op decisions against what is already stored.
+- Explicit correction of one memory (`POST /api/v1/users/{user_id}/memories/{memory_id}/correct`): your exact text
+  replaces it, without a model call to rewrite it. Detecting outdated memories automatically is not solved: a new message that contradicts a
+  stored memory is usually kept next to it.
 - Hybrid retrieval: vector search combined with keyword matching by default; optional ranked full-text search
   fused with vector results by Reciprocal Rank Fusion (`rrf`).
 - Prompt context assembly within a token budget (`POST /api/v1/memories/context`, `POST /api/v1/context`).
@@ -179,8 +182,8 @@ Node.js and curl are in [examples/](examples/).
 
 To give an AI coding assistant such as Claude Code a long-term memory, use the MCP server in
 [integrations/mcp-python](integrations/mcp-python/) (`memquira-mcp`, preview; `uvx memquira-mcp`). It runs locally over
-stdio, acts for one configured user, and offers five tools: remember, search, get context, list and delete one
-memory.
+stdio, acts for one configured user, and offers six tools: remember, search, get context, list, correct
+one memory and delete one memory.
 
 ## Configuration
 
@@ -226,7 +229,7 @@ TLS-terminating reverse proxy in front of it. Deployment, backups, upgrades and 
 | [Operations](docs/operations.md) | Backups, export and import, migrations, maintenance, metrics |
 | [Security](docs/security.md) | Threat model, secrets, hardening checklist |
 | [Development](docs/development.md) | Building, testing, project layout |
-| [Upgrading](docs/upgrading.md) | Upgrading from 0.2.x (the Memcore → Memquira rename) |
+| [Upgrading](docs/upgrading.md) | What changes from version to version, and going back |
 | [Troubleshooting](docs/troubleshooting.md) | Common startup and request errors |
 
 ## Security

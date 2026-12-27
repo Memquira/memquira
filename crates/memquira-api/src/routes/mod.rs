@@ -60,6 +60,10 @@ pub fn router(state: &AppState) -> Router<AppState> {
             delete(memories::delete_user_memory),
         )
         .route(
+            "/api/v1/users/{user_id}/memories/{memory_id}/correct",
+            post(memories::correct_user_memory),
+        )
+        .route(
             "/api/v1/users/{user_id}/entities",
             get(entities::list_user_entities),
         )

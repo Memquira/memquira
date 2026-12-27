@@ -237,7 +237,8 @@ async fn transcript() -> String {
             }
         }
     }
-    normalise(out, &labels)
+    // Added after the golden was written; empty when no memory was superseded.
+    normalise(out, &labels).replace(", corrections: []", "")
 }
 
 #[tokio::test]

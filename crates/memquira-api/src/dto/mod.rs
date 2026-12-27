@@ -76,11 +76,12 @@ pub use jobs::{
 };
 pub use keyword_search::parse_keyword_query;
 pub use memories::{
-    AddMemoryRequest, AddMemoryResponse, DeleteMemoryResponse, ForgetUserResponse,
-    ListMemoriesQuery, ListMemoriesResponse, ListMemoryItemResponse, ListMemoryLifecycleResponse,
-    MemoryItemResponse, MemoryMessageRequest, MemoryOperationSummaryResponse, RetrievalModeRequest,
-    SearchMemoryFiltersRequest, SearchMemoryRequest, SearchMemoryResponse,
-    SearchMemoryResultResponse, SearchResultLifecycleResponse, parse_memory_type_label,
+    AddMemoryRequest, AddMemoryResponse, CorrectMemoryRequest, CorrectMemoryResponse,
+    DeleteMemoryResponse, ForgetUserResponse, ListMemoriesQuery, ListMemoriesResponse,
+    ListMemoryItemResponse, ListMemoryLifecycleResponse, MemoryItemResponse, MemoryMessageRequest,
+    MemoryOperationSummaryResponse, RetrievalModeRequest, SearchMemoryFiltersRequest,
+    SearchMemoryRequest, SearchMemoryResponse, SearchMemoryResultResponse,
+    SearchResultLifecycleResponse, parse_memory_type_label,
 };
 pub use memory_context::{MemoryContextItemResponse, MemoryContextRequest, MemoryContextResponse};
 pub use memory_events::{

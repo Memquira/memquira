@@ -32,7 +32,7 @@ def describe(exc: BaseException, *, tool: str, request_id: str | None = None) ->
         if exc.retry_after is not None:
             info["retry_after_seconds"] = round(exc.retry_after, 1)
         server_text = _truncate(exc.message) if exc.message and exc.status_code in _SAFE_MESSAGE_STATUSES else None
-        info["message"] = _api_message(exc, server_text, writes)
+        info["message"] = _api_message(exc, server_text, writes, tool)
         info["retryable"] = exc.status_code in {429, 503} or (exc.status_code >= 500 and not writes)
     elif isinstance(exc, HistoryNotSupported):
         info["message"] = (
@@ -60,7 +60,7 @@ def describe(exc: BaseException, *, tool: str, request_id: str | None = None) ->
     return info
 
 
-def _api_message(exc: memquira.APIError, server_text: str | None, writes: bool) -> str:
+def _api_message(exc: memquira.APIError, server_text: str | None, writes: bool, tool: str) -> str:
     status = exc.status_code
     not_stored = "Nothing was stored. " if writes and status < 500 and status != 409 else ""
     if status == 401:
@@ -73,8 +73,15 @@ def _api_message(exc: memquira.APIError, server_text: str | None, writes: bool) 
             return not_stored + (server_text or "Paid memory operations are not available for this account.")
         return not_stored + (
             "The API key is not allowed to do this. It needs the scope for this operation "
-            "(MemoryRead to read, MemoryWrite to remember, MemoryDelete to delete; on hosted tokens read/write/delete)."
-            + (f" Server: {server_text}" if server_text else "")
+            "(MemoryRead to read, MemoryWrite to remember or correct, MemoryDelete to delete; on hosted tokens "
+            "read/write/delete)." + (f" Server: {server_text}" if server_text else "")
+        )
+    if status == 404 and exc.code == "NOT_AVAILABLE" and server_text:
+        return server_text
+    if status == 404 and tool == "correct_memory":
+        return (
+            "Nothing was changed: no memory with this id exists for this user (it may have been deleted), or this "
+            "Memquira server is too old to correct memories (0.4.1 or earlier)."
         )
     if status == 404:
         return "No memory with this id exists for this user (it may already have been deleted)."

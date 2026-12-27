@@ -85,6 +85,9 @@ impl ErrorBody {
             error @ MemquiraError::Conflict(_) if error.is_import_id_conflict() => {
                 "IMPORT_ID_CONFLICT"
             }
+            error @ MemquiraError::Conflict(_) if error.is_memory_already_replaced() => {
+                "MEMORY_ALREADY_REPLACED"
+            }
             MemquiraError::Conflict(_) => "CONFLICT",
             MemquiraError::RateLimited => "RATE_LIMITED",
             MemquiraError::ProviderError(_) => "PROVIDER_ERROR",
@@ -130,6 +133,9 @@ impl ErrorBody {
                     "operation": operation,
                     "reason": reason,
                 }))
+            }
+            error if error.current_memory_id().is_some() => {
+                body.with_details(json!({ "current_memory_id": error.current_memory_id() }))
             }
             _ => body,
         };

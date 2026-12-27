@@ -243,6 +243,31 @@ pub struct StoredFactState {
     pub deleted: bool,
 }
 
+/// What [`FactStore::replace_fact`] puts in the target's place.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FactReplacement {
+    /// A new fact, stored with its exact-dedup key.
+    New { fact: Box<Fact>, dedup_key: String },
+    /// A current fact of the same tenant.
+    Existing(Uuid),
+}
+
+/// The outcome of [`FactStore::replace_fact`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplaceFactOutcome {
+    Applied,
+    /// No live fact of this tenant has the target's id.
+    TargetMissing,
+    /// The target is already superseded or invalid.
+    TargetNotCurrent,
+    /// A current fact already holds the new fact's dedup key.
+    Duplicate {
+        existing_fact_id: Uuid,
+    },
+    /// The existing replacement is no longer current.
+    ReplacementNotCurrent,
+}
+
 /// The outcome of [`FactStore::insert_fact_deduplicated`].
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::large_enum_variant)]
@@ -279,6 +304,78 @@ pub trait FactStore: Send + Sync {
     }
 
     async fn update_fact(&self, tenant: &TenantContext, fact: Fact) -> MemquiraResult<Fact>;
+
+    /// [`Self::update_fact`], only while the stored row is still current (not superseded or
+    /// invalid): `Conflict` otherwise. For a write decided from an earlier read of a current fact,
+    /// so it never makes a memory that was corrected meanwhile current again. The default (test
+    /// wrappers) is a plain [`Self::update_fact`].
+    async fn update_current_fact(
+        &self,
+        tenant: &TenantContext,
+        fact: Fact,
+    ) -> MemquiraResult<Fact> {
+        self.update_fact(tenant, fact).await
+    }
+
+    /// Replaces the current fact `target` with `replacement` at `at`: the target is marked
+    /// superseded and linked, and a new replacement is stored, all in one transaction that applies
+    /// only while the target is current. Every outcome other than `Applied` writes nothing. The
+    /// default (test wrappers) makes the same writes one by one.
+    async fn replace_fact(
+        &self,
+        tenant: &TenantContext,
+        target: Uuid,
+        at: DateTime<Utc>,
+        replacement: FactReplacement,
+    ) -> MemquiraResult<ReplaceFactOutcome> {
+        let Some(mut old) = self.get_fact(tenant, target).await? else {
+            return Ok(ReplaceFactOutcome::TargetMissing);
+        };
+        if !old.is_active() {
+            return Ok(ReplaceFactOutcome::TargetNotCurrent);
+        }
+        let before = old.clone();
+        // The target gives up its dedup key first: the new text may differ only in case.
+        old.superseded_at = Some(at);
+        old.updated_at = at;
+        let id = match replacement {
+            FactReplacement::New { fact, dedup_key } => {
+                self.update_fact(tenant, old.clone()).await?;
+                match self
+                    .insert_fact_deduplicated(tenant, *fact, &dedup_key)
+                    .await?
+                {
+                    DedupInsert::Inserted(fact) => fact.id,
+                    DedupInsert::Duplicate { existing_fact_id } => {
+                        self.update_fact(tenant, before).await?;
+                        return Ok(ReplaceFactOutcome::Duplicate { existing_fact_id });
+                    }
+                }
+            }
+            FactReplacement::Existing(id) => {
+                let current = self.get_fact(tenant, id).await?;
+                if !current.is_some_and(|fact| fact.is_active()) {
+                    return Ok(ReplaceFactOutcome::ReplacementNotCurrent);
+                }
+                id
+            }
+        };
+        old.superseded_by = Some(id);
+        self.update_fact(tenant, old).await?;
+        Ok(ReplaceFactOutcome::Applied)
+    }
+
+    /// The tenant's undeleted facts of `lifecycle` that cite any of `message_ids` in their
+    /// `source_message_ids`. The default (test wrappers, stores without provenance) finds none.
+    async fn facts_citing_messages(
+        &self,
+        tenant: &TenantContext,
+        message_ids: &[String],
+        lifecycle: FactLifecycle,
+    ) -> MemquiraResult<Vec<Fact>> {
+        let _ = (tenant, message_ids, lifecycle);
+        Ok(Vec::new())
+    }
 
     async fn get_fact(&self, tenant: &TenantContext, fact_id: Uuid)
     -> MemquiraResult<Option<Fact>>;

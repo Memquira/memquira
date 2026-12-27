@@ -137,6 +137,23 @@ class AddResult:
 
 
 @dataclass(frozen=True)
+class CorrectResult:
+    """The response of ``correct``: the memory that is current now, and the id of the one it replaced."""
+
+    memory: Memory
+    replaced_memory_id: str
+    raw: Mapping[str, Any] = field(repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> CorrectResult:
+        return cls(
+            memory=Memory.from_dict(data["memory"]),
+            replaced_memory_id=str(data.get("replaced_memory_id", "")),
+            raw=data,
+        )
+
+
+@dataclass(frozen=True)
 class Lifecycle:
     """Why a search hit or a listed memory is not current, returned with ``include_history=True``."""
 

@@ -18,6 +18,7 @@ from . import errors
 from ._version import __version__
 from .models import (
     AddResult,
+    CorrectResult,
     MemoryContext,
     MemoryPage,
     Message,
@@ -334,6 +335,17 @@ def list_spec(
         f"/api/v1/users/{segment(user_id, 'user_id')}/memories",
         lambda _s, d: MemoryPage.from_dict(d),
         params=params or None,
+        idempotent=True,
+    )
+
+
+def correct_spec(user_id: str, memory_id: str, content: str) -> RequestSpec[CorrectResult]:
+    return RequestSpec(
+        "POST",
+        f"/api/v1/users/{segment(user_id, 'user_id')}/memories/{segment(memory_id, 'memory_id')}/correct",
+        lambda _s, d: CorrectResult.from_dict(d),
+        json={"content": require_text(content, "content")},
+        # The server answers a correction it already made with the same memory.
         idempotent=True,
     )
 

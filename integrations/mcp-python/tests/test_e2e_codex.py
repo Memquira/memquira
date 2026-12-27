@@ -40,7 +40,7 @@ pytestmark = [
     pytest.mark.skipif(not (CODEX and URL and KEY and ORG), reason="MEMQUIRA_E2E_CODEX or MEMQUIRA_E2E_* not set"),
 ]
 
-TOOLS = {"remember", "search_memory", "get_context", "list_memories", "delete_memory"}
+TOOLS = {"remember", "search_memory", "get_context", "list_memories", "correct_memory", "delete_memory"}
 READ_ONLY = {"search_memory", "get_context", "list_memories"}
 CREDENTIALS = ["MEMQUIRA_URL", "MEMQUIRA_API_KEY", "MEMQUIRA_ORG_ID", "MEMQUIRA_USER_ID"]
 
@@ -169,7 +169,7 @@ def test_remember_recall_list_delete_across_codex_sessions(tmp_path: Path) -> No
     user_id = f"codex-e2e-{uuid.uuid4().hex[:8]}"
     fact = "Our deployment region is eu-west-3."
     try:
-        # Session 1: Codex discovers the five tools with their read-only hints, then stores one memory.
+        # Session 1: Codex discovers the six tools with their read-only hints, then stores one memory.
         with session(home, user_id) as s1:
             status = s1.status()
             assert set(status["tools"]) == TOOLS

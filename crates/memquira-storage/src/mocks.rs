@@ -11,10 +11,11 @@ use uuid::Uuid;
 use crate::keyword_search::event_matches_keyword;
 use memquira_core::pagination::{is_after_cursor_in_desc_order, page_fetch_limit};
 use memquira_core::ports::{
-    ApiKeyListQuery, ApiKeyStore, DedupInsert, FactFulltextQuery, FactSearchQuery, FactStore,
-    MemoryEventQuery, MemoryEventStore, OrgMemoryEventQuery, OrgUserListQuery, OrgUserSummary,
-    PointPage, PointScope, RetentionPruneResult, ScoredFact, StoredFactState, StoredPoint,
-    VectorPointState, VectorRecord, VectorSearchQuery, VectorSearchResult, VectorStore,
+    ApiKeyListQuery, ApiKeyStore, DedupInsert, FactFulltextQuery, FactLifecycle, FactReplacement,
+    FactSearchQuery, FactStore, MemoryEventQuery, MemoryEventStore, OrgMemoryEventQuery,
+    OrgUserListQuery, OrgUserSummary, PointPage, PointScope, ReplaceFactOutcome,
+    RetentionPruneResult, ScoredFact, StoredFactState, StoredPoint, VectorPointState, VectorRecord,
+    VectorSearchQuery, VectorSearchResult, VectorStore,
 };
 
 use memquira_core::{ApiKeyRecord, MemoryEvent};
@@ -176,6 +177,94 @@ impl FactStore for MockFactStore {
         keys.insert(fact.id, dedup_key.to_string());
         facts.insert(fact.id, fact.clone());
         Ok(DedupInsert::Inserted(fact))
+    }
+
+    async fn update_current_fact(
+        &self,
+        tenant: &TenantContext,
+        fact: Fact,
+    ) -> MemquiraResult<Fact> {
+        if let Some(stored) = self.get_fact(tenant, fact.id).await?
+            && !stored.is_active()
+        {
+            return Err(MemquiraError::Conflict(
+                "the memory was changed by another request; retry the request".to_string(),
+            ));
+        }
+        self.update_fact(tenant, fact).await
+    }
+
+    async fn replace_fact(
+        &self,
+        tenant: &TenantContext,
+        target: Uuid,
+        at: DateTime<Utc>,
+        replacement: FactReplacement,
+    ) -> MemquiraResult<ReplaceFactOutcome> {
+        // One write lock across the checks and the writes: the atomicity of the SQL transaction.
+        let mut facts = self.facts.write().expect("facts lock poisoned");
+        let deleted = self.deleted.read().expect("deleted lock poisoned");
+        let mut keys = self.dedup_keys.write().expect("dedup keys lock poisoned");
+        let live = |fact: &&Fact| fact_matches_tenant(fact, tenant) && !deleted.contains(&fact.id);
+        let Some(old) = facts.get(&target).filter(live) else {
+            return Ok(ReplaceFactOutcome::TargetMissing);
+        };
+        if !old.is_active() {
+            return Ok(ReplaceFactOutcome::TargetNotCurrent);
+        }
+        let id = match replacement {
+            FactReplacement::New { fact, dedup_key } => {
+                let holder = keys.iter().find_map(|(id, key)| {
+                    (key == &dedup_key
+                        && *id != target
+                        && facts.get(id).filter(live).is_some_and(Fact::is_active))
+                    .then_some(*id)
+                });
+                if let Some(existing_fact_id) = holder {
+                    return Ok(ReplaceFactOutcome::Duplicate { existing_fact_id });
+                }
+                let id = fact.id;
+                keys.insert(id, dedup_key);
+                facts.insert(id, *fact);
+                id
+            }
+            FactReplacement::Existing(id) => {
+                if !facts.get(&id).filter(live).is_some_and(Fact::is_active) {
+                    return Ok(ReplaceFactOutcome::ReplacementNotCurrent);
+                }
+                id
+            }
+        };
+        let old = facts.get_mut(&target).expect("checked above");
+        old.superseded_at = Some(at);
+        old.updated_at = at;
+        old.superseded_by = Some(id);
+        Ok(ReplaceFactOutcome::Applied)
+    }
+
+    async fn facts_citing_messages(
+        &self,
+        tenant: &TenantContext,
+        message_ids: &[String],
+        lifecycle: FactLifecycle,
+    ) -> MemquiraResult<Vec<Fact>> {
+        let facts = self.facts.read().expect("facts lock poisoned");
+        let mut found: Vec<Fact> = facts
+            .values()
+            .filter(|fact| fact_matches_tenant(fact, tenant) && !self.is_deleted(&fact.id))
+            .filter(|fact| match lifecycle {
+                FactLifecycle::All => true,
+                FactLifecycle::Current => fact.is_active(),
+                FactLifecycle::Historical => !fact.is_active(),
+            })
+            .filter(|fact| {
+                let cited = &fact.structure.source_message_ids;
+                cited.iter().any(|id| message_ids.contains(id))
+            })
+            .cloned()
+            .collect();
+        found.sort_by_key(|fact| (fact.recorded_at, fact.id));
+        Ok(found)
     }
 
     async fn update_fact(&self, tenant: &TenantContext, fact: Fact) -> MemquiraResult<Fact> {

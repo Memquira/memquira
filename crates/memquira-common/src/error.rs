@@ -86,6 +86,10 @@ pub const IMPORT_ALREADY_APPLIED_PREFIX: &str = "import already applied:";
 /// Prefix of the [`MemquiraError::import_id_conflict`] message.
 pub const IMPORT_ID_CONFLICT_PREFIX: &str = "import id conflict:";
 
+/// Prefix of the [`MemquiraError::memory_already_replaced`] message.
+pub const MEMORY_ALREADY_REPLACED_PREFIX: &str = "memory already replaced:";
+const CURRENT_VERSION_LABEL: &str = "its current version is ";
+
 pub type MemquiraResult<T> = Result<T, MemquiraError>;
 
 impl MemquiraError {
@@ -147,6 +151,29 @@ impl MemquiraError {
         matches!(self, Self::Conflict(msg) if msg.starts_with(IMPORT_ID_CONFLICT_PREFIX))
     }
 
+    /// A correction of a memory that is no longer current. Names the id of the current version when
+    /// there is one, never any content.
+    pub fn memory_already_replaced(current_memory_id: Option<&str>) -> Self {
+        Self::Conflict(match current_memory_id {
+            Some(id) => format!("{MEMORY_ALREADY_REPLACED_PREFIX} {CURRENT_VERSION_LABEL}{id}"),
+            None => format!("{MEMORY_ALREADY_REPLACED_PREFIX} it has no current version"),
+        })
+    }
+
+    pub fn is_memory_already_replaced(&self) -> bool {
+        matches!(self, Self::Conflict(msg) if msg.starts_with(MEMORY_ALREADY_REPLACED_PREFIX))
+    }
+
+    /// The current version named by [`Self::memory_already_replaced`].
+    pub fn current_memory_id(&self) -> Option<&str> {
+        match self {
+            Self::Conflict(msg) if msg.starts_with(MEMORY_ALREADY_REPLACED_PREFIX) => msg
+                .split_once(CURRENT_VERSION_LABEL)
+                .map(|(_, current)| current),
+            _ => None,
+        }
+    }
+
     pub fn code(&self) -> &'static str {
         match self {
             Self::Unauthorized => "unauthorized",
@@ -161,6 +188,9 @@ impl MemquiraError {
             }
             Self::Conflict(msg) if msg.starts_with(IMPORT_ID_CONFLICT_PREFIX) => {
                 "import_id_conflict"
+            }
+            Self::Conflict(msg) if msg.starts_with(MEMORY_ALREADY_REPLACED_PREFIX) => {
+                "memory_already_replaced"
             }
             Self::Conflict(_) => "conflict",
             Self::RateLimited => "rate_limited",

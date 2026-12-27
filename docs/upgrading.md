@@ -1,5 +1,23 @@
 # Upgrading
 
+## From 0.4.1: correcting a memory
+
+Replace the binary or the image. There is no migration and no new setting.
+
+- **New endpoint.** `POST /api/v1/users/{user_id}/memories/{memory_id}/correct` replaces one memory with the text you
+  send ([api-reference.md](api-reference.md)). It is explicit: nothing is corrected unless a request names the memory.
+  Automatic updates from conversation work as before, with the same limits
+  ([configuration.md](configuration.md)).
+- **Context marks outdated statements.** `/memories/context` used to repeat an original message unchanged after a memory
+  from it was superseded. It now adds `[Outdated: … Corrected to: …]` to that line, or leaves out a short message that
+  says nothing else. Code that compares context text exactly may need a change.
+- **Upgrade the server first, then the clients.** The Python client 0.3.0 and `memquira-mcp` 0.3.0 work with older
+  servers, except for correcting: there `correct()` raises `NotFoundError`, and nothing is changed. Every earlier client works with
+  this server.
+
+**Going back to 0.4.1** works on the same database and needs no restore. Corrections stay: the new text is current and
+the old one is history. 0.4.1 cannot make new ones, and its context repeats original messages without the note.
+
 ## From 0.4.0: the source of a memory
 
 Replace the binary or the image. There is no migration and no new setting.

@@ -2,15 +2,15 @@ use axum::Json;
 use axum::extract::{Extension, Path, Query, State};
 use memquira_common::MemquiraError;
 use memquira_core::{
-    AddMemoryInput, ApiKeyScope, CheckMemoryWriteQuotaInput, DeleteMemoryInput, ListMemoriesInput,
-    MemoryMessage, MemorySession, MessageRole, SearchMemoryInput, TenantContext,
+    AddMemoryInput, ApiKeyScope, CheckMemoryWriteQuotaInput, CorrectMemoryInput, DeleteMemoryInput,
+    ListMemoriesInput, MemoryMessage, MemorySession, MessageRole, SearchMemoryInput, TenantContext,
 };
 use uuid::Uuid;
 
 use crate::dto::{
-    AddMemoryRequest, AddMemoryResponse, DeleteMemoryResponse, ListMemoriesQuery,
-    ListMemoriesResponse, MemoryMessageRequest, SearchMemoryRequest, SearchMemoryResponse,
-    parse_keyword_query, parse_memory_type_label,
+    AddMemoryRequest, AddMemoryResponse, CorrectMemoryRequest, CorrectMemoryResponse,
+    DeleteMemoryResponse, ListMemoriesQuery, ListMemoriesResponse, MemoryMessageRequest,
+    SearchMemoryRequest, SearchMemoryResponse, parse_keyword_query, parse_memory_type_label,
 };
 use crate::middleware::OrganizationContext;
 use crate::routes::common::{ApiError, check_scope};
@@ -34,18 +34,7 @@ pub async fn add_memory(
     let messages = map_messages(&request.messages)?;
     let tenant = organization.tenant_with_user_id(request.user_id)?;
 
-    let quota = state
-        .memory_engine
-        .check_memory_write_quota(CheckMemoryWriteQuotaInput {
-            org_id: tenant.org_id.clone(),
-            user_id: tenant.user_id.clone(),
-            requested_new_memories: 1,
-        })
-        .await?;
-    if let Some(violation) = quota.violations.into_iter().next() {
-        crate::metrics::ops::record_quota_rejection("memory_write");
-        return Err(violation.into_error().into());
-    }
+    check_write_quota(&state, &tenant).await?;
 
     let output = state
         .memory_engine
@@ -154,6 +143,59 @@ pub async fn list_user_memories(
     Ok(Json(ListMemoriesResponse::from(output)))
 }
 
+/// Replaces one memory with the given text. Needs the write scope: nothing is erased.
+pub async fn correct_user_memory(
+    State(state): State<AppState>,
+    Extension(organization): Extension<OrganizationContext>,
+    auth: Option<Extension<AuthContext>>,
+    Path((user_id, memory_id)): Path<(String, String)>,
+    Json(request): Json<CorrectMemoryRequest>,
+) -> Result<Json<CorrectMemoryResponse>, ApiError> {
+    check_scope(
+        auth.as_ref().map(|extension| &extension.0),
+        ApiKeyScope::MemoryWrite,
+    )?;
+    validate_path_user_id(&user_id)?;
+    let memory_id = parse_memory_id(&memory_id)?;
+    let tenant = TenantContext::new(organization.org_id, user_id)?;
+    check_write_quota(&state, &tenant).await?;
+
+    let output = state
+        .memory_engine
+        .correct_memory(CorrectMemoryInput {
+            tenant,
+            memory_id,
+            content: request.content,
+        })
+        .await
+        .inspect_err(|_| crate::metrics::ops::record_memory_correct("error"))?;
+    crate::metrics::ops::record_memory_correct("success");
+
+    Ok(Json(CorrectMemoryResponse::from(output)))
+}
+
+/// Refuses a write that would store one more memory than the quota allows.
+async fn check_write_quota(state: &AppState, tenant: &TenantContext) -> Result<(), ApiError> {
+    let quota = state
+        .memory_engine
+        .check_memory_write_quota(CheckMemoryWriteQuotaInput {
+            org_id: tenant.org_id.clone(),
+            user_id: tenant.user_id.clone(),
+            requested_new_memories: 1,
+        })
+        .await?;
+    if let Some(violation) = quota.violations.into_iter().next() {
+        crate::metrics::ops::record_quota_rejection("memory_write");
+        return Err(violation.into_error().into());
+    }
+    Ok(())
+}
+
+fn parse_memory_id(memory_id: &str) -> Result<Uuid, MemquiraError> {
+    Uuid::parse_str(memory_id.trim())
+        .map_err(|_| MemquiraError::ValidationError("invalid memory_id".to_string()))
+}
+
 pub async fn delete_user_memory(
     State(state): State<AppState>,
     Extension(organization): Extension<OrganizationContext>,
@@ -166,8 +208,7 @@ pub async fn delete_user_memory(
     )?;
     validate_path_user_id(&user_id)?;
 
-    let memory_id = Uuid::parse_str(memory_id.trim())
-        .map_err(|_| MemquiraError::ValidationError("invalid memory_id".to_string()))?;
+    let memory_id = parse_memory_id(&memory_id)?;
 
     let tenant = TenantContext::new(organization.org_id, user_id)?;
 

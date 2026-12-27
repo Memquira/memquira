@@ -44,6 +44,21 @@ def test_server_is_ready(client: Memquira) -> None:
     assert client.version().package_version
 
 
+def test_correct_a_memory(client: Memquira, user_id: str) -> None:
+    user = client.for_user(user_id)
+    user.add("I live in Dublin.")
+    old = next(user.iter_memories())
+    done = user.correct(old.id, "User lives in Oslo.")
+    assert done.memory.content == "User lives in Oslo." and done.replaced_memory_id == old.id
+    assert user.correct(old.id, "User lives in Oslo.").memory.id == done.memory.id
+    with pytest.raises(ConflictError) as caught:
+        user.correct(old.id, "User lives in Bergen.")
+    assert caught.value.details["current_memory_id"] == done.memory.id
+    current = {m.id for m in user.iter_memories()}
+    assert done.memory.id in current and old.id not in current
+    assert "Oslo" in user.context("Where does the user live?", token_budget=300).text
+
+
 def test_store_search_context_list_delete(client: Memquira, user_id: str) -> None:
     user = client.for_user(user_id)
     turn = [

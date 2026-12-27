@@ -170,6 +170,7 @@ mod tests {
             observed_at: observed.map(|(y, m, d)| at(y, m, d)),
             query_index: 0,
             rerank_score: None,
+            corrections: Vec::new(),
         }
     }
 

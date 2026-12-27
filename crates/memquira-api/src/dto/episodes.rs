@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use memquira_core::{Episode, SearchEpisodesOutput, message_role_to_str};
+use memquira_core::{SearchEpisodesOutput, message_role_to_str};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -42,10 +42,38 @@ pub struct EpisodeSearchResultResponse {
     /// Raw vector similarity (cosine similarity with Qdrant), with the same meaning as
     /// `vector_score` on memory search results; not normalised or rescaled.
     pub vector_score: Option<f32>,
+    /// Statements of this message that are no longer current. Omitted when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub corrections: Vec<EpisodeCorrectionResponse>,
+}
+
+/// A memory extracted from the message that was corrected or superseded.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct EpisodeCorrectionResponse {
+    /// The outdated memory, kept as history.
+    pub memory_id: Uuid,
+    pub outdated: String,
+    /// The memory that is current now; absent when it was deleted or there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_memory_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+}
+
+impl From<&memquira_core::EpisodeCorrection> for EpisodeCorrectionResponse {
+    fn from(correction: &memquira_core::EpisodeCorrection) -> Self {
+        Self {
+            memory_id: correction.memory_id,
+            outdated: correction.outdated.clone(),
+            current_memory_id: correction.current_memory_id,
+            current: correction.current.clone(),
+        }
+    }
 }
 
 impl EpisodeSearchResultResponse {
-    fn new(episode: &Episode, score: f32) -> Self {
+    fn new(result: &memquira_core::EpisodeSearchResult) -> Self {
+        let (episode, score) = (&result.episode, result.score);
         Self {
             episode_id: episode.id,
             message_id: episode.message_id.clone(),
@@ -56,6 +84,7 @@ impl EpisodeSearchResultResponse {
             observed_at: episode.observed_at,
             score,
             vector_score: Some(score),
+            corrections: result.corrections.iter().map(Into::into).collect(),
         }
     }
 }
@@ -67,7 +96,7 @@ impl From<SearchEpisodesOutput> for SearchEpisodesResponse {
             results: output
                 .results
                 .iter()
-                .map(|result| EpisodeSearchResultResponse::new(&result.episode, result.score))
+                .map(EpisodeSearchResultResponse::new)
                 .collect(),
         }
     }

@@ -1,5 +1,6 @@
 mod candidates;
 mod complete_export;
+mod correction;
 mod entities;
 mod ingest_journal;
 mod query_embedding_cache;
@@ -103,16 +104,18 @@ pub use structured::{
 pub const HISTORY_MARKER: &str = "[no longer current] ";
 
 pub use types::{
-    AddMemoryInput, AddMemoryOutput, CompleteExportInput, DEFAULT_LIST_MEMORIES_LIMIT,
-    DEFAULT_LIST_MEMORY_EVENTS_LIMIT, DEFAULT_MIN_IMPORTANCE, DEFAULT_SEARCH_LIMIT,
-    DeleteMemoryInput, DeleteMemoryOutput, EpisodeSearchResult, ExportUserDataInput,
-    FactDiscardCounts, FactDiscardReason, ForgetUserInput, ForgetUserOutput, HistoricalResult,
-    ListMemoriesInput, ListMemoriesOutput, ListMemoryEventsInput, ListMemoryEventsOutput,
-    MAX_CONFIGURABLE_SEARCH_LIMIT, MAX_LIST_MEMORIES_LIMIT, MAX_LIST_MEMORY_EVENTS_LIMIT,
-    MAX_SEARCH_LIMIT, MemoryOperationSummary, MemorySession, RetrievalMode, SearchEpisodesInput,
+    AddMemoryInput, AddMemoryOutput, CompleteExportInput, CorrectMemoryInput, CorrectMemoryOutput,
+    DEFAULT_LIST_MEMORIES_LIMIT, DEFAULT_LIST_MEMORY_EVENTS_LIMIT, DEFAULT_MIN_IMPORTANCE,
+    DEFAULT_SEARCH_LIMIT, DeleteMemoryInput, DeleteMemoryOutput, EpisodeCorrection,
+    EpisodeSearchResult, ExportUserDataInput, FactDiscardCounts, FactDiscardReason,
+    ForgetUserInput, ForgetUserOutput, HistoricalResult, ListMemoriesInput, ListMemoriesOutput,
+    ListMemoryEventsInput, ListMemoryEventsOutput, MAX_CONFIGURABLE_SEARCH_LIMIT,
+    MAX_LIST_MEMORIES_LIMIT, MAX_LIST_MEMORY_EVENTS_LIMIT, MAX_SEARCH_LIMIT,
+    MemoryOperationSummary, MemorySession, RetrievalMode, SearchEpisodesInput,
     SearchEpisodesOutput, SearchMemoryInput, SearchMemoryOutput, SearchOptions,
 };
 
+pub use correction::MAX_CORRECTION_CHARS;
 pub use entities::{
     DEFAULT_ENTITY_LIST_LIMIT, EntityComponents, EntityDetail, EntityFactView, EntityRelationView,
     ListEntitiesInput, ListEntitiesOutput, MAX_ENTITY_LIST_LIMIT,
@@ -2153,18 +2156,32 @@ impl MemoryEngine {
         let withheld = self
             .messages_of_deleted_memories(&input.tenant, stored.values())
             .await?;
+        let corrections = self
+            .corrections_of_messages(&input.tenant, stored.values())
+            .await?;
 
         let merge_started = std::time::Instant::now();
         let mut results: Vec<EpisodeSearchResult> = hits
             .into_iter()
             .filter_map(|hit| {
-                stored
+                let episode = stored
                     .get(&hit.fact_id)
-                    .filter(|episode| !is_withheld(episode, &withheld))
-                    .map(|episode| EpisodeSearchResult {
-                        episode: episode.clone(),
-                        score: hit.score,
-                    })
+                    .filter(|episode| !is_withheld(episode, &withheld))?;
+                let corrected = episode
+                    .message_id
+                    .as_ref()
+                    .and_then(|id| corrections.get(id));
+                if corrected.is_some_and(|message| message.only_restates_outdated(&episode.content))
+                {
+                    return None;
+                }
+                Some(EpisodeSearchResult {
+                    episode: episode.clone(),
+                    score: hit.score,
+                    corrections: corrected
+                        .map(|message| message.notes.clone())
+                        .unwrap_or_default(),
+                })
             })
             .collect();
         results.sort_by(|left, right| {
