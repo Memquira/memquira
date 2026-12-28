@@ -224,9 +224,9 @@ pub struct FactDiscardCountsResponse {
     pub duplicate_content: usize,
     /// Near-identical embedding to an existing fact.
     pub duplicate_embedding: usize,
-    /// The classifier chose no-op, archive, or summarize instead of a write.
+    /// The classifier answered no-op and a memory it was shown makes the same statement.
     pub no_op_decision: usize,
-    /// The classifier's output was invalid; the candidate was rejected, not stored.
+    /// Always 0: a memory whose classification was invalid is now stored as a new one.
     pub invalid_classification: usize,
 }
 

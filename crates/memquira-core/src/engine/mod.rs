@@ -41,7 +41,7 @@ use crate::dedup::{
     DedupValueGuard, DeduplicationDecision, EmbeddingDeduplicationConfig, NearDuplicateCheck,
     RequestMessages, detect_duplicate_with, find_embedding_duplicates,
     find_existing_facts_for_dedup, find_superseded_duplicates, normalize_content,
-    structured_value_compatibility, vector_hit_rejection,
+    vector_hit_rejection,
 };
 use crate::export::{
     EXPORT_EPISODES_LIMIT, EXPORT_EVENTS_LIMIT, EXPORT_FACTS_LIMIT, UserMemoryExport,
@@ -57,7 +57,8 @@ use crate::lifecycle::{
     apply_fact_operation_with_id, apply_invalidate, apply_update_with_content,
     checked_embedding_from, find_related_facts, find_related_facts_semantic_v23_with_floor,
     find_related_facts_semantic_with_floor, guard_related_decision,
-    guard_related_decision_v23_with_policy, link_superseded_by, vector_record_from_fact,
+    guard_related_decision_v23_with_policy, link_superseded_by, refuse_unsafe_decision,
+    vector_record_from_fact,
 };
 use crate::pagination::{PageCursor, build_page, parse_optional_cursor};
 use crate::ports::{
@@ -970,6 +971,7 @@ impl MemoryEngine {
                 elapsed_us = u64::try_from(lookup_started.elapsed().as_micros()).unwrap_or(u64::MAX),
                 "related-fact lookup"
             );
+            let offered_facts = related_facts.clone();
             let offered = self
                 .related_fact_matcher
                 .is_semantic()
@@ -992,47 +994,38 @@ impl MemoryEngine {
                     .await
                 {
                     Ok(decision) => decision,
-                    // One invalid classification used to fail the whole write after the
-                    // earlier candidates were already stored. The candidate is rejected (not stored,
-                    // not reinterpreted as an Add) and counted; the request goes on. Transport and
-                    // provider failures still fail the request.
+                    // The answer is unusable, the candidate is not: it is stored as an Add, and no
+                    // stored fact is changed on the strength of an answer nobody understood. (It used
+                    // to be dropped, and the write still succeeded.) Transport and provider failures
+                    // still fail the request.
                     Err(error) if error.is_provider_output_invalid() => {
                         tracing::warn!(
-                            event = "candidate_rejected_invalid_classification",
+                            event = "classification_unusable_stored_as_add",
                             error_code = error.code(),
-                            "a candidate fact was rejected: the model's classification was invalid"
+                            "the model's classification was invalid; the candidate is stored as a new fact"
                         );
-                        summary.discard(FactDiscardReason::InvalidClassification);
-                        crate::observability::record_candidate_rejected("invalid_classification");
-                        continue 'candidates;
+                        crate::observability::record_related_decision_downgraded(
+                            "invalid_classification",
+                        );
+                        add_instead("the model's answer was unusable")
                     }
                     Err(error) => return Err(error),
                 }
             };
-            record_stage("ingest", "dedup_classify", dedup_started);
-
-            // A classifier NoOp drops the candidate. The classifier sees the sentences but not the event times or their
-            // expressions ("March 10" with no message time to settle it). With the value guard on, under the semantic
-            // matcher, a NoOp is therefore not honoured when the candidate differs from every offered fact only in
-            // that hidden part: the candidate is stored as an Add, so a rescheduled date is not lost. A NoOp on
-            // sentences whose values differ visibly stays the classifier's decision. The guard never decides an
-            // update.
-            let decision = match (&decision.operation, offered.as_deref()) {
-                (FactOperation::NoOp, Some(offered))
-                    if self.dedup_value_guard.is_on()
-                        && self.related_fact_matcher == RelatedFactMatcher::SemanticV23
-                        && noop_hides_a_new_time(&candidate, offered) =>
-                {
-                    crate::observability::record_related_decision_downgraded("noop_new_value");
-                    FactOperationDecision {
-                        operation: FactOperation::Add,
-                        target_fact_id: None,
-                        reason: Some("NoOp not applied: noop_new_value".to_string()),
-                        confidence: decision.confidence,
-                    }
+            let decision = match refuse_unsafe_decision(
+                &decision,
+                &offered_facts,
+                &candidate,
+                &input.messages,
+                !self.related_fact_matcher.is_semantic(),
+            ) {
+                None => decision,
+                Some(reason) => {
+                    crate::observability::record_related_decision_downgraded(reason);
+                    add_instead(&format!("{:?} not applied: {reason}", decision.operation))
                 }
-                _ => decision,
             };
+            record_stage("ingest", "dedup_classify", dedup_started);
 
             // Under the semantic matcher an Update / Delete applies only to
             // an offered fact and keeps history; anything else it may not change is an Add.
@@ -4319,6 +4312,16 @@ impl MemoryEngine {
     }
 }
 
+/// The harmless decision: the candidate is stored, nothing else changes.
+fn add_instead(reason: &str) -> FactOperationDecision {
+    FactOperationDecision {
+        operation: FactOperation::Add,
+        target_fact_id: None,
+        reason: Some(reason.to_string()),
+        confidence: 0.0,
+    }
+}
+
 /// The decision used when S1 skips the classification call: an Add with no target.
 fn no_related_add_decision() -> FactOperationDecision {
     FactOperationDecision {
@@ -4479,23 +4482,4 @@ fn cap_export_section<T>(
         });
     }
     rows
-}
-
-/// Whether a classifier NoOp would hide a value the classifier did not see: no offered fact is value-compatible with
-/// the candidate once event times and their expressions count, yet some offered fact is compatible on the sentences
-/// alone (so the only difference is the time).
-fn noop_hides_a_new_time(candidate: &crate::CandidateFact, offered: &[Fact]) -> bool {
-    !offered.is_empty()
-        && offered.iter().all(|fact| {
-            structured_value_compatibility(
-                &candidate.content,
-                &candidate.structure,
-                &fact.content,
-                &fact.structure,
-            )
-            .is_err()
-        })
-        && offered.iter().any(|fact| {
-            crate::dedup::value_compatibility(&candidate.content, None, &fact.content, None).is_ok()
-        })
 }

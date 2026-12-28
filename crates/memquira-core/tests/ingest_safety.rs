@@ -168,20 +168,14 @@ async fn run(
 }
 
 #[tokio::test]
-async fn s1_stores_a_statement_the_classifier_would_decline() {
+async fn a_statement_the_classifier_declines_is_stored_with_and_without_s1() {
     let script: &[&[&str]] = &[&[LOW_VALUE]];
     for matcher in [RelatedFactMatcher::Legacy, RelatedFactMatcher::Semantic] {
         let (off, off_calls) = run(matcher, false, script).await;
         let (on, on_calls) = run(matcher, true, script).await;
-        assert!(
-            off.is_empty(),
-            "{matcher:?}: the classifier declines it (NOOP)"
-        );
-        assert_eq!(
-            on,
-            vec![LOW_VALUE.to_string()],
-            "{matcher:?}: S1 stores it without asking"
-        );
+        // The classifier's NOOP names no memory that says the same, so nothing is dropped.
+        assert_eq!(off, vec![LOW_VALUE.to_string()], "{matcher:?}");
+        assert_eq!(on, off, "{matcher:?}: S1 stores it without asking");
         assert_eq!((off_calls, on_calls), (1, 0));
     }
 }

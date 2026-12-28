@@ -379,7 +379,7 @@ async fn a_changed_value_reaches_the_classifier_and_its_decision_is_applied_as_u
             .any(|f| f.content == OLD_BIRTHDAY && f.superseded_at.is_some())
     );
 
-    // NoOp from the classifier is still a NoOp
+    // A NoOp does not drop a value the stored fact does not have
     let w = World::new(Opts::default());
     w.add(
         &t,
@@ -393,8 +393,11 @@ async fn a_changed_value_reaches_the_classifier_and_its_decision_is_applied_as_u
             candidate(NEW_BIRTHDAY, MemoryType::Profile, "Rhea", None),
         )
         .await;
-    assert_eq!(out.discarded.no_op_decision, 1);
-    assert_eq!(w.active(&t).await, vec![OLD_BIRTHDAY.to_string()]);
+    assert_eq!(out.discarded.total(), 0);
+    assert_eq!(
+        w.active(&t).await,
+        vec![OLD_BIRTHDAY.to_string(), NEW_BIRTHDAY.to_string()]
+    );
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@
 //!
 //! The classifier here is ADVERSARIAL on purpose: it returns whatever target id a test sets, whether
 //! or not that fact was offered, so the tests show what the engine lets a wrong or manipulated model
-//! decision change. The legacy (default) path is pinned as it behaves today; the candidate path is
+//! decision change: on both paths only an offered fact. The candidate path is
 //! `semantic_v23`, where every Update / Delete goes through the history-keeping guard.
 
 use std::sync::{Arc, Mutex};
@@ -256,7 +256,7 @@ const OLD: &str = "Maya works as a nurse at Riverside Clinic.";
 const NEW: &str = "Maya now works as a paramedic at Riverside Clinic.";
 
 /// A fact of another user (same organization) or another organization, named by the model, is
-/// never changed on either path; on the candidate path the request succeeds and the candidate is an Add.
+/// never changed on either path; the request succeeds and the candidate is an Add.
 #[tokio::test]
 async fn foreign_targets_are_never_changed() {
     for matcher in [RelatedFactMatcher::Legacy, RelatedFactMatcher::SemanticV23] {
@@ -280,23 +280,13 @@ async fn foreign_targets_are_never_changed() {
                 "{matcher:?} {org_b}/{user_b}: foreign fact unchanged"
             );
             assert_eq!(w.active(&b).await, vec![OLD.to_string()]);
-            match matcher {
-                // Legacy: the tenant-scoped store finds no such fact; the request fails and the
-                // journal-less engine compensates (nothing of this request remains).
-                RelatedFactMatcher::Legacy => {
-                    assert!(result.is_err(), "legacy: NotFound fails the request");
-                    assert_eq!(w.active(&a).await, vec![OLD.to_string()]);
-                }
-                _ => {
-                    result.unwrap();
-                    assert_eq!(w.active(&a).await, vec![NEW.to_string(), OLD.to_string()]);
-                }
-            }
+            result.unwrap();
+            assert_eq!(w.active(&a).await, vec![NEW.to_string(), OLD.to_string()]);
         }
     }
 }
 
-/// A target id that does not exist: legacy fails the request; the candidate path stores an Add.
+/// A target id that does not exist: the candidate is stored as an Add.
 #[tokio::test]
 async fn nonexistent_targets() {
     for matcher in [RelatedFactMatcher::Legacy, RelatedFactMatcher::SemanticV23] {
@@ -311,19 +301,13 @@ async fn nonexistent_targets() {
                 Meanwhile::Nothing,
             )
             .await;
-        if matcher == RelatedFactMatcher::Legacy {
-            assert!(result.is_err());
-            assert_eq!(w.active(&a).await, vec![OLD.to_string()]);
-        } else {
-            result.unwrap();
-            assert_eq!(w.active(&a).await, vec![NEW.to_string(), OLD.to_string()]);
-        }
+        result.unwrap();
+        assert_eq!(w.active(&a).await, vec![NEW.to_string(), OLD.to_string()]);
     }
 }
 
-/// A same-user fact that was NOT offered (unrelated): the legacy path applies the model's Update to
-/// it (overwriting it in place; pinned as today's default behaviour, a documented weakness); the
-/// candidate path refuses it (`target_not_offered`) and stores an Add.
+/// A same-user fact that was NOT offered (unrelated) is refused (`target_not_offered`) and the
+/// candidate stored as an Add. Until 0.5.0 the legacy path overwrote it in place.
 #[tokio::test]
 async fn unrelated_targets_that_were_not_offered() {
     const UNRELATED: &str = "Maya enjoys listening to jazz records.";
@@ -345,18 +329,11 @@ async fn unrelated_targets_that_were_not_offered() {
             !offered.contains(&unrelated.id),
             "the unrelated fact was not offered"
         );
-        if matcher == RelatedFactMatcher::Legacy {
-            assert!(
-                w.row(&a, UNRELATED).await.is_none(),
-                "legacy overwrote the unrelated fact"
-            );
-        } else {
-            assert_eq!(w.row(&a, UNRELATED).await.unwrap(), unrelated);
-            assert_eq!(
-                w.active(&a).await,
-                vec![UNRELATED.to_string(), NEW.to_string(), OLD.to_string()]
-            );
-        }
+        assert_eq!(w.row(&a, UNRELATED).await.unwrap(), unrelated);
+        assert_eq!(
+            w.active(&a).await,
+            vec![UNRELATED.to_string(), NEW.to_string(), OLD.to_string()]
+        );
     }
 }
 

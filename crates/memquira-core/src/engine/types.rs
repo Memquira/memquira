@@ -68,8 +68,8 @@ pub enum FactDiscardReason {
     DuplicateEmbedding,
     /// The classifier chose no-op, archive, or summarize rather than a write.
     NoOpDecision,
-    /// The classifier's output broke its contract (`ProviderOutputInvalid`): the candidate was
-    /// rejected and not stored; the rest of the request was processed.
+    /// No longer used: a candidate whose classification was invalid is now stored as a new fact.
+    /// Kept, always zero, so that the write summary keeps its shape.
     InvalidClassification,
 }
 

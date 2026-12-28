@@ -749,7 +749,7 @@ async fn a_target_that_was_not_offered_is_refused() {
 }
 
 #[tokio::test]
-async fn a_model_noop_discards_the_candidate_and_names_its_target() {
+async fn a_model_noop_on_another_wording_stores_the_candidate() {
     let world = World::new();
     let first = scripted(
         vec![candidate("Ravi grows orchids.", "Ravi")],
@@ -771,12 +771,9 @@ async fn a_model_noop_discards_the_candidate_and_names_its_target() {
     let output = world
         .add(&engine_with(&world, second, always_ask()), &world.tenant)
         .await;
-    assert_eq!((output.added, output.noop), (0, 1));
-    assert_eq!(output.discarded.no_op_decision, 1);
-    let noop = world.events().await.pop().unwrap();
-    assert_eq!(noop.operation, MemoryEventOperation::NoOp);
-    assert!(noop.fact_id.is_some());
-    assert_eq!(noop.metadata["path"], "model");
+    assert_eq!((output.added, output.noop), (1, 0));
+    let added = world.events().await.pop().unwrap();
+    assert_eq!(added.operation, MemoryEventOperation::Add);
 }
 
 #[tokio::test]

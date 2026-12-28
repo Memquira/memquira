@@ -34,7 +34,7 @@ body:
     id: version
     attributes:
       label: Memquira version
-      placeholder: "0.5.0"
+      placeholder: "0.5.1"
   - type: checkboxes
     id: checks
     attributes:

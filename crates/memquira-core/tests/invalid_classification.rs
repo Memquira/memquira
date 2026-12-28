@@ -1,8 +1,8 @@
 //! One invalid classification output (a model returning
 //! `"operation": "None"`) used to fail the whole write after the request's earlier candidates were already
-//! stored, and reached the client as a 400. A `ProviderOutputInvalid` classification now rejects only
-//! that candidate - not stored, not reinterpreted as an Add - and counts it as
-//! `discarded.invalid_classification`; transport and provider failures still fail the request.
+//! stored, and reached the client as a 400; until 0.5.0 it silently dropped the candidate. A
+//! `ProviderOutputInvalid` classification now stores the candidate as a new fact; transport and
+//! provider failures still fail the request.
 
 use std::sync::{Arc, Mutex};
 
@@ -151,13 +151,12 @@ async fn run(
 }
 
 #[tokio::test]
-async fn an_invalid_classification_rejects_only_its_candidate() {
+async fn an_invalid_classification_stores_its_candidate() {
     let (out, stored, classified) = run(invalid_for_second).await;
-    let out = out.expect("the write succeeds; only the invalid candidate is rejected");
+    let out = out.expect("the write succeeds");
     assert_eq!(classified.len(), 3, "every candidate is still classified");
-    assert_eq!(out.added, 2);
-    assert_eq!(out.discarded.invalid_classification, 1);
-    assert_eq!(out.discarded.total(), 1);
+    assert_eq!(out.added, 3);
+    assert_eq!(out.discarded.total(), 0);
     assert_eq!(
         out.extracted,
         out.added + out.updated + out.deleted + out.discarded.total() + out.skipped.total(),
@@ -167,9 +166,10 @@ async fn an_invalid_classification_rejects_only_its_candidate() {
         stored,
         vec![
             "First fact: Maya adopted a cat named Pixel.".to_string(),
+            "Second fact: Maya moved to Lisbon in March.".to_string(),
             "Third fact: Maya plays the cello on Sundays.".to_string(),
         ],
-        "the rejected candidate is not stored and nothing is reinterpreted"
+        "nothing the person said is lost"
     );
 }
 

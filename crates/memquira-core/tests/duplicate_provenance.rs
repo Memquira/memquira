@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use memquira_common::MemquiraResult;
+use memquira_core::FactStore as _;
 use memquira_core::d76_context::D76ContextInput;
 use memquira_core::ports::{EmbeddingProvider, SummarizationInput};
 use memquira_core::{
@@ -148,6 +149,7 @@ impl LlmProvider for Scripted {
 }
 
 struct Fixture {
+    facts: Arc<MockFactStore>,
     engine: MemoryEngine,
     llm: Arc<Scripted>,
     embed: Arc<Embed>,
@@ -157,8 +159,9 @@ impl Fixture {
     fn new(structured: bool) -> Self {
         let llm = Arc::new(Scripted::default());
         let embed = Arc::new(Embed::default());
+        let facts = Arc::new(MockFactStore::new());
         let engine = MemoryEngine::new(
-            Arc::new(MockFactStore::new()),
+            facts.clone(),
             Arc::new(MockVectorStore::new()),
             llm.clone(),
             embed.clone(),
@@ -170,7 +173,12 @@ impl Fixture {
         .with_structured_extraction(structured.then(StructuredExtractionConfig::default))
         .with_search_max_limit(100)
         .expect("search limit");
-        Self { engine, llm, embed }
+        Self {
+            facts,
+            engine,
+            llm,
+            embed,
+        }
     }
 
     /// Sends `messages` as one request whose extraction returns `facts`; returns the ids of the
@@ -514,6 +522,15 @@ async fn a_message_asking_to_forget_is_withheld_with_the_memory() {
             vec![candidate("Avery's locker code is 4417.", &["m1"])],
         )
         .await;
+    // The lookup offers a memory whose summary contains the new text.
+    let mut offered = f
+        .facts
+        .get_fact(&tenant(), secret[0])
+        .await
+        .unwrap()
+        .unwrap();
+    offered.summary = Some("Avery's locker code 4417 should be forgotten.".to_string());
+    f.facts.update_fact(&tenant(), offered).await.unwrap();
     f.llm
         .decisions
         .lock()

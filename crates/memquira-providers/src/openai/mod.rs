@@ -598,13 +598,13 @@ mod integration_tests {
         assert_eq!(bodies[0]["model"], bodies[1]["model"]);
     }
 
-    /// Malformed decisions stay invalid output (the engine rejects the candidate, the request
-    /// goes on) under either prompt: an unknown operation, a non-UUID target of an Update, an
+    /// Malformed decisions stay invalid output (the engine stores the candidate as a new
+    /// fact) under either prompt: an unknown operation, a non-UUID target of an Update, an
     /// out-of-range confidence, broken JSON.
     #[test]
     fn malformed_decisions_are_rejected_as_invalid_output() {
         for text in [
-            "{\"operation\":\"Replace\",\"target_fact_id\":null,\"reason\":null,\"confidence\":0.9}",
+            "{\"operation\":\"Supersede\",\"target_fact_id\":null,\"reason\":null,\"confidence\":0.9}",
             "{\"operation\":\"Update\",\"target_fact_id\":\"fact-1\",\"reason\":null,\"confidence\":0.9}",
             "{\"operation\":\"Update\",\"target_fact_id\":null,\"reason\":null,\"confidence\":1.5}",
             "{\"operation\":\"Update\"",
@@ -612,7 +612,7 @@ mod integration_tests {
             let error = types::parse_classification_response(text).expect_err(text);
             assert!(error.is_provider_output_invalid(), "{text}: {error}");
         }
-        // An Update without a target parses; the ingest path decides (the semantic guards store an
+        // An Update without a target parses; the ingest path decides (it stores an
         // Add: `target_not_offered`).
         let decision = types::parse_classification_response(
             "{\"operation\":\"Update\",\"target_fact_id\":null,\"reason\":null,\"confidence\":0.9}",

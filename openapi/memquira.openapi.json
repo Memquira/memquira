@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "version": "0.5.0"
+    "version": "0.5.1"
   },
   "paths": {
     "/api/v1/admin/jobs": {
@@ -6689,7 +6689,7 @@
           },
           "invalid_classification": {
             "type": "integer",
-            "description": "The classifier's output was invalid; the candidate was rejected, not stored.",
+            "description": "Always 0: a memory whose classification was invalid is now stored as a new one.",
             "minimum": 0
           },
           "low_importance": {
@@ -6699,7 +6699,7 @@
           },
           "no_op_decision": {
             "type": "integer",
-            "description": "The classifier chose no-op, archive, or summarize instead of a write.",
+            "description": "The classifier answered no-op and a memory it was shown makes the same statement.",
             "minimum": 0
           },
           "total": {

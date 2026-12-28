@@ -44,6 +44,15 @@ fn default_engine() -> MemoryEngine {
     )
 }
 
+/// Makes the default lookup offer `id` for `texts`: it offers a memory whose text or summary contains
+/// the new text and that has its type, and only an offered memory may be updated or deleted.
+async fn offer(facts: &MockFactStore, tenant: &TenantContext, id: uuid::Uuid, texts: &str) {
+    let mut fact = facts.get_fact(tenant, id).await.unwrap().unwrap();
+    fact.summary = Some(texts.to_string());
+    fact.memory_type = high_importance_candidate("x").memory_type;
+    facts.update_fact(tenant, fact).await.unwrap();
+}
+
 #[tokio::test]
 async fn add_memory_inserts_extracted_facts() {
     let fact_store = Arc::new(MockFactStore::new());
@@ -805,7 +814,7 @@ fn high_importance_candidate(content: &str) -> CandidateFact {
 }
 
 #[tokio::test]
-async fn noop_operation_does_not_insert_fact() {
+async fn a_noop_without_a_memory_that_says_the_same_stores_the_fact() {
     let fact_store = Arc::new(MockFactStore::new());
     let engine = engine_with_mocks(
         fact_store.clone(),
@@ -836,9 +845,7 @@ async fn noop_operation_does_not_insert_fact() {
         .await
         .expect("add memory should succeed");
 
-    assert_eq!(output.added, 0);
-    assert_eq!(output.noop, 1);
-    assert!(output.memories.is_empty());
+    assert_eq!((output.added, output.noop), (1, 0));
 
     let listed = engine
         .list_memories(ListMemoriesInput {
@@ -852,7 +859,7 @@ async fn noop_operation_does_not_insert_fact() {
         })
         .await
         .expect("list should succeed");
-    assert!(listed.memories.is_empty());
+    assert_eq!(listed.memories.len(), 1);
 }
 
 #[tokio::test]
@@ -881,6 +888,7 @@ async fn update_operation_updates_existing_fact() {
         .expect("initial add should succeed");
 
     let target_id = initial.memories[0].id;
+    offer(&fact_store, &tenant, target_id, "User prefers Rust.").await;
     let updated_candidate = high_importance_candidate("User prefers Rust.");
 
     let engine = engine_with_mocks(
@@ -951,6 +959,7 @@ async fn update_operation_updates_vector_embedding() {
         .expect("initial add should succeed");
 
     let target_id = initial.memories[0].id;
+    offer(&fact_store, &tenant, target_id, "new content here").await;
     let new_content = "new content here";
     let engine = engine_with_mocks(
         fact_store,
@@ -1026,11 +1035,20 @@ async fn delete_operation_soft_deletes_fact_via_lifecycle() {
         .expect("initial add should succeed");
 
     let target_id = initial.memories[0].id;
+    offer(
+        &fact_store,
+        &tenant,
+        target_id,
+        "the user asked to forget this memory",
+    )
+    .await;
     let engine = engine_with_mocks(
         fact_store.clone(),
         vector_store.clone(),
         MockLlmProvider::new()
-            .with_extraction_candidates(vec![high_importance_candidate("remove this memory")])
+            .with_extraction_candidates(vec![high_importance_candidate(
+                "the user asked to forget this memory",
+            )])
             .with_classification_decision(FactOperationDecision {
                 operation: FactOperation::Delete,
                 target_fact_id: Some(target_id),
@@ -1045,7 +1063,7 @@ async fn delete_operation_soft_deletes_fact_via_lifecycle() {
             tenant: tenant.clone(),
             messages: vec![MemoryMessage {
                 role: MessageRole::User,
-                content: "remove this memory".to_string(),
+                content: "Please forget this memory.".to_string(),
                 ..Default::default()
             }],
             metadata: json!({}),
@@ -1093,11 +1111,20 @@ async fn delete_operation_removes_vector_via_lifecycle() {
         .expect("initial add should succeed");
 
     let target_id = initial.memories[0].id;
+    offer(
+        &fact_store,
+        &tenant,
+        target_id,
+        "the user asked to forget this memory",
+    )
+    .await;
     let engine = engine_with_mocks(
         fact_store,
         vector_store.clone(),
         MockLlmProvider::new()
-            .with_extraction_candidates(vec![high_importance_candidate(content)])
+            .with_extraction_candidates(vec![high_importance_candidate(
+                "the user asked to forget this memory",
+            )])
             .with_classification_decision(FactOperationDecision {
                 operation: FactOperation::Delete,
                 target_fact_id: Some(target_id),
@@ -1112,7 +1139,7 @@ async fn delete_operation_removes_vector_via_lifecycle() {
             tenant: tenant.clone(),
             messages: vec![MemoryMessage {
                 role: MessageRole::User,
-                content: content.to_string(),
+                content: "Please forget this memory.".to_string(),
                 ..Default::default()
             }],
             metadata: json!({}),
@@ -1137,7 +1164,7 @@ async fn delete_operation_removes_vector_via_lifecycle() {
 }
 
 #[tokio::test]
-async fn update_without_target_fact_id_returns_validation_error() {
+async fn update_without_target_fact_id_stores_the_new_fact() {
     let engine = engine_with_mocks(
         Arc::new(MockFactStore::new()),
         Arc::new(MockVectorStore::new()),
@@ -1152,7 +1179,7 @@ async fn update_without_target_fact_id_returns_validation_error() {
         MockEmbeddingProvider::new(4),
     );
 
-    let error = engine
+    let output = engine
         .add_memory(AddMemoryInput {
             tenant: tenant("org_a", "user_a"),
             messages: vec![MemoryMessage {
@@ -1164,14 +1191,13 @@ async fn update_without_target_fact_id_returns_validation_error() {
             session: Default::default(),
         })
         .await
-        .expect_err("update without target should fail");
+        .expect("the request succeeds");
 
-    assert_eq!(error.code(), "validation_error");
-    assert!(error.to_string().contains("target_fact_id is required"));
+    assert_eq!((output.added, output.updated, output.deleted), (1, 0, 0));
 }
 
 #[tokio::test]
-async fn delete_without_target_fact_id_returns_validation_error() {
+async fn delete_without_target_fact_id_stores_the_new_fact() {
     let engine = engine_with_mocks(
         Arc::new(MockFactStore::new()),
         Arc::new(MockVectorStore::new()),
@@ -1186,7 +1212,7 @@ async fn delete_without_target_fact_id_returns_validation_error() {
         MockEmbeddingProvider::new(4),
     );
 
-    let error = engine
+    let output = engine
         .add_memory(AddMemoryInput {
             tenant: tenant("org_a", "user_a"),
             messages: vec![MemoryMessage {
@@ -1198,14 +1224,13 @@ async fn delete_without_target_fact_id_returns_validation_error() {
             session: Default::default(),
         })
         .await
-        .expect_err("delete without target should fail");
+        .expect("the request succeeds");
 
-    assert_eq!(error.code(), "validation_error");
-    assert!(error.to_string().contains("target_fact_id is required"));
+    assert_eq!((output.added, output.updated, output.deleted), (1, 0, 0));
 }
 
 #[tokio::test]
-async fn update_target_from_another_tenant_returns_not_found() {
+async fn update_target_from_another_tenant_is_never_touched() {
     let fact_store = Arc::new(MockFactStore::new());
     let engine = engine_with_mocks(
         fact_store.clone(),
@@ -1232,7 +1257,7 @@ async fn update_target_from_another_tenant_returns_not_found() {
 
     let target_id = initial.memories[0].id;
     let engine = engine_with_mocks(
-        fact_store,
+        fact_store.clone(),
         Arc::new(MockVectorStore::new()),
         MockLlmProvider::new()
             .with_extraction_candidates(vec![high_importance_candidate("user b update")])
@@ -1245,7 +1270,7 @@ async fn update_target_from_another_tenant_returns_not_found() {
         MockEmbeddingProvider::new(4),
     );
 
-    let error = engine
+    let output = engine
         .add_memory(AddMemoryInput {
             tenant: tenant_b,
             messages: vec![MemoryMessage {
@@ -1257,16 +1282,15 @@ async fn update_target_from_another_tenant_returns_not_found() {
             session: Default::default(),
         })
         .await
-        .expect_err("cross-tenant update should fail");
+        .expect("the request succeeds");
 
-    assert_eq!(
-        error,
-        MemquiraError::NotFound("memory not found".to_string())
-    );
+    assert_eq!((output.added, output.updated, output.deleted), (1, 0, 0));
+    let foreign = fact_store.get_fact(&tenant_a, target_id).await.unwrap();
+    assert_eq!(foreign.expect("untouched").content, "user a fact memory");
 }
 
 #[tokio::test]
-async fn delete_target_from_another_tenant_returns_not_found() {
+async fn delete_target_from_another_tenant_is_never_touched() {
     let fact_store = Arc::new(MockFactStore::new());
     let engine = engine_with_mocks(
         fact_store.clone(),
@@ -1293,7 +1317,7 @@ async fn delete_target_from_another_tenant_returns_not_found() {
 
     let target_id = initial.memories[0].id;
     let engine = engine_with_mocks(
-        fact_store,
+        fact_store.clone(),
         Arc::new(MockVectorStore::new()),
         MockLlmProvider::new()
             .with_extraction_candidates(vec![high_importance_candidate("user b delete")])
@@ -1306,7 +1330,7 @@ async fn delete_target_from_another_tenant_returns_not_found() {
         MockEmbeddingProvider::new(4),
     );
 
-    let error = engine
+    let output = engine
         .add_memory(AddMemoryInput {
             tenant: tenant_b,
             messages: vec![MemoryMessage {
@@ -1318,12 +1342,11 @@ async fn delete_target_from_another_tenant_returns_not_found() {
             session: Default::default(),
         })
         .await
-        .expect_err("cross-tenant delete should fail");
+        .expect("the request succeeds");
 
-    assert_eq!(
-        error,
-        MemquiraError::NotFound("memory not found".to_string())
-    );
+    assert_eq!((output.added, output.updated, output.deleted), (1, 0, 0));
+    let foreign = fact_store.get_fact(&tenant_a, target_id).await.unwrap();
+    assert_eq!(foreign.expect("untouched").content, "user a fact memory");
 }
 
 #[tokio::test]
@@ -1352,6 +1375,13 @@ async fn lifecycle_operation_summary_counts_are_correct() {
         .expect("seed add should succeed");
 
     let target_id = initial.memories[0].id;
+    offer(
+        &fact_store,
+        &tenant,
+        target_id,
+        "updated fact, please forget the updated fact",
+    )
+    .await;
     let engine = engine_with_mocks(
         fact_store,
         Arc::new(MockVectorStore::new()),
@@ -1359,7 +1389,7 @@ async fn lifecycle_operation_summary_counts_are_correct() {
             .with_extraction_candidates(vec![
                 high_importance_candidate("updated fact"),
                 high_importance_candidate("noop fact"),
-                high_importance_candidate("deleted fact"),
+                high_importance_candidate("please forget the updated fact"),
             ])
             .with_classification_decisions(vec![
                 FactOperationDecision {
@@ -1393,7 +1423,7 @@ async fn lifecycle_operation_summary_counts_are_correct() {
             tenant,
             messages: vec![MemoryMessage {
                 role: MessageRole::User,
-                content: "batch lifecycle".to_string(),
+                content: "batch lifecycle. Please forget the updated fact.".to_string(),
                 ..Default::default()
             }],
             metadata: json!({}),
@@ -1402,14 +1432,15 @@ async fn lifecycle_operation_summary_counts_are_correct() {
         .await
         .expect("lifecycle batch should succeed");
 
-    assert_eq!(output.added, 0);
+    // The NoOp named nothing that says the same: its statement is stored.
+    assert_eq!(output.added, 1);
     assert_eq!(output.updated, 1);
-    assert_eq!(output.noop, 1);
+    assert_eq!(output.noop, 0);
     assert_eq!(output.deleted, 1);
 }
 
 #[tokio::test]
-async fn archive_operation_is_treated_as_noop() {
+async fn archive_operation_stores_the_new_fact() {
     let engine = engine_with_mocks(
         Arc::new(MockFactStore::new()),
         Arc::new(MockVectorStore::new()),
@@ -1436,10 +1467,10 @@ async fn archive_operation_is_treated_as_noop() {
             session: Default::default(),
         })
         .await
-        .expect("archive should noop");
+        .expect("archive stores the new fact");
 
-    assert_eq!(output.noop, 1);
-    assert_eq!(output.added, 0);
+    assert_eq!(output.noop, 0);
+    assert_eq!(output.added, 1);
 }
 
 #[tokio::test]

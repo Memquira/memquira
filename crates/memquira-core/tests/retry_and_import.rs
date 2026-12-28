@@ -552,6 +552,24 @@ async fn ingest(
     fx.engine(llm).add_memory(input).await
 }
 
+/// [`ingest`] of an Update of `target`, which the default lookup is made to offer: it offers a memory
+/// whose text or summary contains the new text, and only an offered memory may be updated.
+async fn ingest_update(
+    fx: &Fx,
+    text: &str,
+    target: Uuid,
+    input: AddMemoryInput,
+) -> MemquiraResult<AddMemoryOutput> {
+    let facts = &fx.raw_facts;
+    let mut fact = facts
+        .get_fact(&input.tenant, target)
+        .await?
+        .expect("target");
+    fact.summary = Some(text.to_string());
+    facts.update_fact(&input.tenant, fact).await?;
+    ingest(fx, updating(text, target), input).await
+}
+
 fn extracting(text: &str) -> MockLlmProvider {
     MockLlmProvider::new().with_extraction_candidates(vec![candidate(text, "new")])
 }
@@ -695,7 +713,7 @@ async fn w2_then_w2_r_identical_retry_heals_the_stale_vector() {
 
     // W2: the UPDATE's vector write fails after the row update.
     fx.faults.arm("write_vector", 1, Mode::Error);
-    ingest(&fx, updating(&new_text, f1.id), request(0, "w2"))
+    ingest_update(&fx, &new_text, f1.id, request(0, "w2"))
         .await
         .expect_err("5xx");
     assert_eq!(fx.faults.fired("write_vector"), 1, "X1");
@@ -731,7 +749,7 @@ async fn w2_then_w2_r_identical_retry_heals_the_stale_vector() {
 
     // W2-R: the identical retry.
     fx.faults.reset();
-    let out = ingest(&fx, updating(&new_text, f1.id), request(0, "w2"))
+    let out = ingest_update(&fx, &new_text, f1.id, request(0, "w2"))
         .await
         .expect("200");
     assert_eq!(out.noop, 1);
@@ -756,7 +774,7 @@ async fn w3_missing_vector_after_pre_delete_is_healed_by_the_retry() {
 
     // The replacement pre-deletes F1's point, then its upsert fails.
     fx.faults.arm("upsert_vector", 1, Mode::Error);
-    ingest(&fx, updating(&new_text, f1.id), request(0, "w3"))
+    ingest_update(&fx, &new_text, f1.id, request(0, "w3"))
         .await
         .expect_err("5xx");
     assert_eq!(fx.faults.fired("upsert_vector"), 1, "X1");
@@ -783,7 +801,7 @@ async fn w3_missing_vector_after_pre_delete_is_healed_by_the_retry() {
     );
 
     fx.faults.reset();
-    let out = ingest(&fx, updating(&new_text, f1.id), request(0, "w3"))
+    let out = ingest_update(&fx, &new_text, f1.id, request(0, "w3"))
         .await
         .expect("200");
     assert_eq!(out.noop, 1);

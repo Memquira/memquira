@@ -1,7 +1,7 @@
 //! Classifier operation labels through the whole ingest path, against a fake OpenAI-compatible model.
 //!
 //! A model may spell an operation `ADD`, `add`, `Add` or `NoOp`. Every recognized spelling must reach the same
-//! decision; only an unrecognized label rejects the candidate, and that rejection is reported in the write summary.
+//! decision; with an unrecognized label the new fact is stored and no other fact is changed.
 //! Repeated facts must be deduplicated as duplicates, never "deduplicated" by a dropped classification.
 
 mod common;
@@ -189,38 +189,27 @@ async fn uppercase_memory_types_and_operations_are_both_accepted() {
 }
 
 #[tokio::test]
-async fn update_delete_and_noop_in_any_case_reach_their_decision() {
+async fn update_delete_and_noop_in_any_case_lose_nothing() {
+    const OLD: &str = "On cold days the user prefers green tea";
     // The legacy lookup relates a candidate to a stored fact that contains its text; the stored fact here is not a
     // near-duplicate (cosine 0.85 on the mock's 8-dimension vectors, under the 0.92 threshold), so the classifier decides.
-    for (label, field) in [
-        ("UPDATE", "updated"),
-        ("update", "updated"),
-        ("Update", "updated"),
-        ("DELETE", "deleted"),
-        ("delete", "deleted"),
-        ("Delete", "deleted"),
-        ("NOOP", "noop"),
-        ("NO_OP", "noop"),
-        ("noop", "noop"),
-        ("NoOp", "noop"),
-        ("no op", "noop"),
-        ("No-Op", "noop"),
+    for label in [
+        // The stored text contains the new one, so an Update could only cut it down; nobody asked to forget
+        // anything; and the stored text says something else, so a NoOp would drop the new one. Both are kept.
+        "UPDATE", "update", "Update", "Replace", "DELETE", "delete", "Delete", "NOOP", "NO_OP",
+        "noop", "NoOp", "no op", "No-Op",
     ] {
         let model = app_with_model("Add", "Preference").await;
-        let user = format!("user_{}_{}", field, label.replace([' ', '-', '_'], "x"));
-        assert_eq!(
-            model
-                .write(&user, "On cold days the user prefers green tea")
-                .await["summary"]["added"],
-            1
-        );
+        let user = format!("user_{}", label.replace([' ', '-', '_'], "x"));
+        assert_eq!(model.write(&user, OLD).await["summary"]["added"], 1);
         *model.label.lock().expect("label") = label.to_string();
         let summary = &model.write(&user, "the user prefers green tea").await["summary"];
-        assert_eq!(summary[field], 1, "label {label:?}: {summary}");
+        assert_eq!(summary["added"], 1, "label {label:?}: {summary}");
         assert_eq!(
             summary["discarded"]["invalid_classification"], 0,
             "label {label:?}"
         );
+        assert_eq!(current(&model.app, &user).await.len(), 2, "label {label:?}");
     }
 }
 
@@ -268,18 +257,15 @@ async fn repeated_facts_are_deduplicated_as_duplicates() {
 }
 
 #[tokio::test]
-async fn an_unrecognized_operation_is_rejected_and_reported() {
-    for label in ["MERGE", "Append", "", "ADD_OR_UPDATE"] {
+async fn an_unrecognized_operation_still_stores_the_fact() {
+    for label in ["Replace", "MERGE", "Append", "", "ADD_OR_UPDATE"] {
         let model = app_with_model(label, "Preference").await;
         let user = format!("user_unknown_{}", label.len());
         let summary = &model
             .write(&user, "The user prefers green tea in the morning.")
             .await["summary"];
-        assert_eq!(summary["added"], 0, "label {label:?}");
-        assert_eq!(
-            summary["discarded"]["invalid_classification"], 1,
-            "label {label:?}: {summary}"
-        );
-        assert!(current(&model.app, &user).await.is_empty());
+        assert_eq!(summary["added"], 1, "label {label:?}: {summary}");
+        assert_eq!(summary["discarded"]["total"], 0, "label {label:?}");
+        assert_eq!(current(&model.app, &user).await.len(), 1);
     }
 }

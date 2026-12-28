@@ -76,6 +76,14 @@ async fn insert_existing_fact(
     fact
 }
 
+/// Makes the default lookup offer `id` for `texts`: it offers a memory whose text or summary contains
+/// the new text, and only an offered memory may be updated or deleted.
+async fn offer(facts: &MockFactStore, tenant: &TenantContext, id: Uuid, texts: &str) {
+    let mut fact = facts.get_fact(tenant, id).await.unwrap().unwrap();
+    fact.summary = Some(texts.to_string());
+    facts.update_fact(tenant, fact).await.unwrap();
+}
+
 #[tokio::test]
 async fn exact_duplicate_is_not_inserted() {
     let fact_store = Arc::new(MockFactStore::new());
@@ -423,6 +431,13 @@ async fn update_operation_still_updates_target_fact() {
         MemoryType::Preference,
     )
     .await;
+    offer(
+        &fact_store,
+        &tenant("org_dedup", "user_a"),
+        existing.id,
+        "User prefers Rust for scripting",
+    )
+    .await;
 
     let engine = engine_with(
         fact_store.clone(),
@@ -473,12 +488,19 @@ async fn delete_operation_still_deletes_target_fact() {
         MemoryType::Preference,
     )
     .await;
+    offer(
+        &fact_store,
+        &tenant("org_dedup", "user_a"),
+        existing.id,
+        "User asked to forget that about Python",
+    )
+    .await;
 
     let engine = engine_with(
         fact_store.clone(),
         MockLlmProvider::new()
             .with_extraction_candidates(vec![high_importance_candidate(
-                "User no longer uses Python for any work",
+                "User asked to forget that about Python",
                 MemoryType::Preference,
             )])
             .with_classification_decision(FactOperationDecision {
@@ -493,7 +515,11 @@ async fn delete_operation_still_deletes_target_fact() {
     let output = engine
         .add_memory(AddMemoryInput {
             tenant: tenant("org_dedup", "user_a"),
-            messages: placeholder_message(),
+            messages: vec![MemoryMessage {
+                role: MessageRole::User,
+                content: "Please forget that about Python.".to_string(),
+                ..Default::default()
+            }],
             metadata: json!({}),
             session: Default::default(),
         })

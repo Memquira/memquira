@@ -380,6 +380,10 @@ async fn lifecycle_classification_uses_embedding_policy_on_update() {
         .insert_fact(&tenant(), existing.clone())
         .await
         .expect("insert");
+    // The lookup offers a memory whose summary contains the new text.
+    let mut offered = existing.clone();
+    offered.summary = Some("User prefers coffee.".to_string());
+    fact_store.update_fact(&tenant(), offered).await.unwrap();
 
     let candidate = CandidateFact::new(
         "User prefers coffee.",
