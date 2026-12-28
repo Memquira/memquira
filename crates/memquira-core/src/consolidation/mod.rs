@@ -243,6 +243,10 @@ pub fn validate_decision(
             ..decision.clone()
         }),
         ConsolidationOperation::NoOp => match target {
+            // It would drop the candidate on the model's word alone.
+            Some(target) if !crate::lifecycle::says_the_same(candidate, &target.fact) => {
+                Err("NOOP refused: the target does not make the same statement".to_string())
+            }
             Some(_) => Ok(decision.clone()),
             None => Err("NOOP without a target among the offered candidates".to_string()),
         },

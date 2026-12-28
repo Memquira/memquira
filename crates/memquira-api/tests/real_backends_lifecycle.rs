@@ -928,6 +928,24 @@ async fn ingest(
     w.engine(llm).add_memory(input).await
 }
 
+/// [`ingest`] of an Update of `target`, which the default lookup is made to offer: it offers a memory
+/// whose text or summary contains the new text, and only an offered memory may be updated.
+async fn ingest_update(
+    w: &World,
+    text: &str,
+    target: Uuid,
+    input: AddMemoryInput,
+) -> MemquiraResult<AddMemoryOutput> {
+    let facts = &w.facts;
+    let mut fact = facts
+        .get_fact(&input.tenant, target)
+        .await?
+        .expect("target");
+    fact.summary = Some(text.to_string());
+    facts.update_fact(&input.tenant, fact).await?;
+    ingest(w, updating(text, target), input).await
+}
+
 macro_rules! world {
     ($db:expr, $tag:expr) => {
         match World::open($db, $tag).await {
@@ -1332,7 +1350,7 @@ async fn g3_w1_w2_r4_heal_on_real_qdrant_keeps_point_ids_and_detects_lost_writes
     );
     w.plan.arm("VectorStore.write_vector", 1, Mode::Before);
     assert!(
-        ingest(&w, updating(&new_text, f1.id), w.request(0, "w2"))
+        ingest_update(&w, &new_text, f1.id, w.request(0, "w2"))
             .await
             .is_err(),
         "W2: 5xx"
@@ -1348,7 +1366,7 @@ async fn g3_w1_w2_r4_heal_on_real_qdrant_keeps_point_ids_and_detects_lost_writes
         expected(&[("fact_add", 1), ("fact_update", 1)])
     );
     w.plan.reset();
-    let out = ingest(&w, updating(&new_text, f1.id), w.request(0, "w2"))
+    let out = ingest_update(&w, &new_text, f1.id, w.request(0, "w2"))
         .await
         .expect("W2-R: 200");
     assert_eq!(out.noop, 1);

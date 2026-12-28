@@ -1,5 +1,24 @@
 # Upgrading
 
+## From 0.5.0: no memory lost to an unusable model answer
+
+Replace the binary or the image. There is no migration and no new setting.
+
+- **More is kept.** When the model's answer about a new memory cannot be used, the memory is now stored instead of
+  dropped. With the default settings the model can only change a memory it was shown, and cannot shorten one to a part
+  of its own text. A "NoOp" drops a memory only when a stored one says the same, and a "Delete" needs the user's own
+  request to forget. A user can have a few more memories than before, some of them nearly the same; deleting one of
+  them does not delete the other.
+- **One metric is gone.** `memcore_ingest_candidates_rejected_total` no longer exists, so an alert on it stays silent.
+  Use `memcore_ingest_related_decision_downgraded_total`, with the reasons `invalid_classification`,
+  `unsupported_operation`, `target_not_offered`, `would_shorten_target`, `noop_not_redundant` and
+  `delete_not_requested`: there the new memory was stored, not lost.
+  `discarded.invalid_classification` stays in the response and is always 0.
+- The reason `noop_new_value` (opt-in value guard) is gone; `noop_not_redundant` covers it.
+- Memories lost before the upgrade do not come back by themselves.
+
+**Going back to 0.5.0** works on the same database and needs no restore.
+
 ## From 0.4.1: correcting a memory
 
 Replace the binary or the image. There is no migration and no new setting.

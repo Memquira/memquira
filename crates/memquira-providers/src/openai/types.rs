@@ -245,7 +245,7 @@ pub fn classification_json_schema() -> Value {
     serde_json::json!({
         "type": "object",
         "properties": {
-            "operation": { "type": "string" },
+            "operation": { "type": "string", "enum": ["Add", "Update", "Delete", "NoOp"] },
             "target_fact_id": { "type": ["string", "null"] },
             "reason": { "type": ["string", "null"] },
             "confidence": { "type": "number" }
@@ -393,7 +393,7 @@ fn clamp_unit_interval(value: f32) -> f32 {
 }
 
 /// Every defect of the model's classification output is a `ProviderOutputInvalid`: the
-/// engine rejects that one candidate fact instead of failing the whole write. A warning names the
+/// engine stores that candidate as a new fact and changes no other. A warning names the
 /// defect; no model text is logged.
 pub fn parse_classification_response(text: &str) -> MemquiraResult<FactOperationDecision> {
     const OP: &str = "classify_fact_operation";
@@ -408,7 +408,15 @@ pub fn parse_classification_response(text: &str) -> MemquiraResult<FactOperation
     let parsed: ClassificationModelResponse =
         serde_json::from_str(text).map_err(|_| invalid("invalid_json"))?;
 
-    let operation = parse_fact_operation_label(&parsed.operation).map_err(|_| {
+    // "Replace" is the one other word taken for an operation: an Update makes the candidate's text the
+    // target's text, which is what replacing it means. It still needs a target like any Update, and the
+    // engine decides whether that target may be changed. No other word is guessed at.
+    let label = if parsed.operation.trim().eq_ignore_ascii_case("replace") {
+        "Update"
+    } else {
+        parsed.operation.as_str()
+    };
+    let operation = parse_fact_operation_label(label).map_err(|_| {
         // Name an unrecognized label so a new model spelling is visible, not silent; anything that does not look
         // like a label (model text) is withheld, only its length logged. Logs only, never a metric label.
         tracing::warn!(
@@ -560,6 +568,63 @@ mod tests {
                 ),
                 "{unknown:?}"
             );
+        }
+    }
+
+    /// Gemini's recorded wording (2026-12-28): 17 of the 33 answers that changed a fact said "Replace".
+    #[test]
+    fn replace_is_an_update_and_needs_a_target_like_one() {
+        let id = Uuid::new_v4();
+        for label in ["Replace", "replace", "REPLACE", " Replace "] {
+            let decision = parse_classification_response(&format!(
+                "{{\n  \"operation\": \"{label}\",\n  \"target_fact_id\": \"{id}\",\n  \"reason\": \"The candidate fact provides a corrective update.\",\n  \"confidence\": 0.95\n}}"
+            ))
+            .unwrap();
+            assert_eq!(decision.operation, FactOperation::Update, "{label:?}");
+            assert_eq!(decision.target_fact_id, Some(id));
+        }
+        let bad_target = parse_classification_response(
+            r#"{"operation":"Replace","target_fact_id":"the old one","reason":null,"confidence":0.9}"#,
+        );
+        assert!(bad_target.is_err_and(|e| e.is_provider_output_invalid()));
+        // Nothing near it is guessed at.
+        for other in [
+            "Replaced",
+            "Replace?",
+            "Replace or Add",
+            "Supersede",
+            "Overwrite",
+            "Remove",
+        ] {
+            let answer = parse_classification_response(&format!(
+                r#"{{"operation":"{other}","target_fact_id":"{id}","reason":null,"confidence":0.9}}"#
+            ));
+            assert!(
+                answer.is_err_and(|e| e.is_provider_output_invalid()),
+                "{other}"
+            );
+        }
+    }
+
+    /// Every word the request allows is one the engine carries out, in the schema and in both prompts.
+    #[test]
+    fn the_request_names_the_words_the_parser_accepts() {
+        let schema = classification_json_schema();
+        let words: Vec<&str> = schema["properties"]["operation"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_str().unwrap())
+            .collect();
+        assert_eq!(words, ["Add", "Update", "Delete", "NoOp"]);
+        for word in words {
+            parse_fact_operation_label(word).unwrap();
+            for prompt in [
+                crate::openai::ClassificationPrompt::Legacy,
+                crate::openai::ClassificationPrompt::OperationsV1,
+            ] {
+                assert!(prompt.instructions().contains(&format!("\n- {word}: ")));
+            }
         }
     }
 

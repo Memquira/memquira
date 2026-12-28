@@ -63,7 +63,9 @@ auth) and the `X-Organization-ID` header; the user from the request.
 4. Extract candidate facts with the LLM, window by window (`MEMQUIRA_EXTRACTION_WINDOW_TURNS`). Structured
    extraction attributes each fact to a speaker, resolves dates and cites its source messages.
 5. For each candidate, find related stored facts and ask the classifier for a decision: add, update an existing
-   fact, delete one, or no-op. Exact duplicates are caught without a model call. The
+   fact, delete one, or no-op. An answer that cannot be used, or that names a fact the classifier was not given,
+   stores the candidate as a new fact and changes no other. So does a no-op when no fact it was given says the
+   same, and a delete without the user's own request to forget. Exact duplicates are caught without a model call. The
    [opt-in memory update settings](configuration.md#opt-in-memory-update-settings) find related facts by
    meaning, keep a corrected fact's predecessor as history, and stop discarding near-duplicates whose values
    differ.

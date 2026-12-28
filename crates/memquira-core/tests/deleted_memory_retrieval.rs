@@ -358,10 +358,11 @@ async fn the_same_fact_in_several_messages_withholds_every_source() {
     assert!(!after.mentions("pottery wheel"), "{}", after.context);
 }
 
-/// 3 (classifier): a restatement the classifier judges already known (a no-op against the stored
-/// fact) is recorded as a further source too.
+/// 3 (classifier): a restatement in other words the classifier judges already known is not dropped
+/// on its word: it is a memory of its own, listed and deleted like any other. Deleting both leaves
+/// nothing of either message.
 #[tokio::test]
-async fn a_restatement_the_classifier_ignores_is_withheld_with_the_fact() {
+async fn a_restatement_the_classifier_ignores_is_a_memory_of_its_own() {
     let d = Deployment::new();
     let engine = d.engine();
     d.llm.then(vec![candidate(
@@ -381,9 +382,10 @@ async fn a_restatement_the_classifier_ignores_is_withheld_with_the_fact() {
     )
     .await;
     *d.llm.noop.lock().unwrap() = false;
-    assert!(again.is_empty());
+    assert_eq!(again.len(), 1);
 
     delete(&engine, ALICE, ids[0]).await;
+    delete(&engine, ALICE, again[0]).await;
     let after = retrieve(&engine, ALICE).await;
     assert!(
         !after.mentions("pottery wheel"),

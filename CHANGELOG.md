@@ -5,6 +5,43 @@ All notable changes to this project are documented in this file. The project fol
 
 ## [Unreleased]
 
+## [0.5.1] - release date pending
+
+### Fixed
+
+- A new memory is no longer lost when the model's answer about it cannot be used. When the model answered how a new
+  memory relates to the stored ones with a word Memquira does not know (Gemini sometimes says "Replace"), or with broken
+  JSON, a bad id or a confidence out of range, the new memory was dropped although the request succeeded. It is now
+  stored as a new memory and no stored memory changes. The same applies to Archive and Summarize,
+  which nothing implements. A provider failure still fails the request.
+- With the default settings, an Update or Delete can only change a memory that was offered to the model. Before, a wrong
+  id could overwrite or delete another memory of the same user, or fail the whole request.
+- With the default settings, an Update no longer overwrites a memory with a part of its own text. Both are kept.
+- A new memory is no longer dropped because the model calls it redundant ("NoOp"). That now counts only when a memory the
+  model was shown makes the same statement; a doubt, a plan, a qualification or another wording is stored. Repeats are
+  still recognised as before, without asking the model.
+- With the default settings, a Delete chosen by the model is carried out only when the user's own message asks to forget
+  something ("Please forget ...") and the new text says nothing more. Otherwise both memories are kept. The delete
+  endpoint is unchanged. The request is recognised in English only.
+
+### Changed
+
+- The classification request names and explains the allowed answers (Add, Update, Delete, NoOp).
+  "Replace" is read as Update; no other word is interpreted.
+- `summary.discarded.invalid_classification` stays in the response and is always 0. The metric
+  `memcore_ingest_candidates_rejected_total` is gone; these cases are counted in
+  `memcore_ingest_related_decision_downgraded_total` by reason.
+
+### Known limits
+
+- This closes the losses described above, not every possible one. A repeat is still dropped as a duplicate by its wording
+  or its embedding, and that check can be wrong. With the opt-in value guard off, it does not compare dates and numbers.
+- More near-duplicates can be stored than before. Deleting one of them does not delete the other.
+- An Update the model chooses can still be wrong, for example when it takes a doubt for a change. The default lookup
+  rarely shows the model a stored memory; the opt-in matchers do so more often and keep the old memory as history.
+- Memquira still does not reliably notice by itself that a new message contradicts a stored memory. Both usually stay
+  current. Use explicit correction to replace one.
+
 ## [0.5.0] - 2026-12-26
 
 Correcting is explicit: a person, an application or an assistant names the memory and gives the new text. Memquira

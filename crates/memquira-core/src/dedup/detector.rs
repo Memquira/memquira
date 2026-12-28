@@ -211,6 +211,14 @@ pub(crate) fn replay_conflict(
     values_agree(candidate, fact, guard)
 }
 
+/// The candidate and `fact` are the same sentence, and neither time nor meaning tells them apart. The
+/// values are compared whatever the value guard's setting: this decides whether to drop a statement on
+/// a model's word alone. The memory type may differ.
+pub(crate) fn is_same_statement(candidate: &CandidateFact, fact: &Fact) -> bool {
+    normalize_content(&candidate.content) == normalize_content(&fact.content)
+        && near_duplicate_conflict(candidate, fact, DedupValueGuard::On).is_none()
+}
+
 /// The messages of one add request, to tell a message delivered again from a statement made again.
 #[derive(Debug, Clone)]
 pub(crate) struct RequestMessages {

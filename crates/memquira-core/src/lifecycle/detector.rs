@@ -2,9 +2,12 @@ use memquira_common::MemquiraResult;
 use uuid::Uuid;
 
 use crate::consolidation::{DEFAULT_CONSOLIDATION_SIMILARITY_FLOOR, normalized_subject};
-use crate::dedup::vector_hit_rejection;
+use crate::dedup::{is_same_statement, normalize_content, vector_hit_rejection};
 use crate::ports::{FactLifecycle, FactSearchQuery, FactStore, VectorSearchQuery, VectorStore};
-use crate::{CandidateFact, Fact, FactOperation, FactOperationDecision, MemoryType, TenantContext};
+use crate::{
+    CandidateFact, Fact, FactOperation, FactOperationDecision, MemoryMessage, MemoryType,
+    MessageRole, TenantContext,
+};
 
 use super::current::{VectorFactSearch, VectorHit};
 use super::types::RELATED_FACTS_SEARCH_LIMIT;
@@ -292,6 +295,159 @@ pub enum RelatedDecision {
     /// Store the candidate as a new fact and mark `target` superseded by it: the previous statement
     /// stays as history instead of being overwritten (legacy Update) or deleted.
     Supersede { target: Uuid },
+}
+
+/// Why a decision must not be carried out as it stands, or `None`. The caller stores the candidate as
+/// an Add instead, which loses nothing: neither what was just said nor a stored fact.
+///
+/// For every matcher: the operations no path implements and the request does not offer (Archive,
+/// Summarize) would only drop the candidate; and a NoOp, which drops it too, is carried out only when
+/// an offered fact makes the same statement ([`says_the_same`]). A doubt, a plan, a qualification or
+/// a paraphrase is stored: an extra memory can be seen and removed, a dropped one cannot.
+///
+/// With `legacy` (the semantic matchers have their own guard, [`guard_related_decision`]): an Update
+/// or Delete may only change a fact that was offered; and an Update, which here overwrites the target's
+/// text, is refused when the candidate's text is a part of that text. The legacy lookup offers exactly
+/// such facts, so the overwrite could only remove words. A Delete, which here removes the target and
+/// drops the candidate, needs the user's own request to forget ([`user_asks_to_forget`]) and a candidate
+/// that says nothing beyond that request.
+pub fn refuse_unsafe_decision(
+    decision: &FactOperationDecision,
+    offered: &[Fact],
+    candidate: &CandidateFact,
+    messages: &[MemoryMessage],
+    legacy: bool,
+) -> Option<&'static str> {
+    let target = || {
+        let id = decision.target_fact_id?;
+        offered.iter().find(|fact| fact.id == id)
+    };
+    match decision.operation {
+        FactOperation::Add => None,
+        FactOperation::NoOp => (!offered.iter().any(|fact| says_the_same(candidate, fact)))
+            .then_some("noop_not_redundant"),
+        FactOperation::Archive | FactOperation::Summarize => Some("unsupported_operation"),
+        FactOperation::Update | FactOperation::Delete if !legacy => None,
+        FactOperation::Update | FactOperation::Delete => match target() {
+            None => Some("target_not_offered"),
+            Some(fact)
+                if decision.operation == FactOperation::Update
+                    && is_part_of(&candidate.content, &fact.content) =>
+            {
+                Some("would_shorten_target")
+            }
+            Some(fact)
+                if decision.operation == FactOperation::Delete
+                    && !(user_asks_to_forget(candidate, messages)
+                        && says_only_the_request(&candidate.content, &fact.content)) =>
+            {
+                Some("delete_not_requested")
+            }
+            Some(_) => None,
+        },
+    }
+}
+
+/// `fact` makes the candidate's statement: the same words, about the same subject, with no difference
+/// in time. Near-duplicates of the same memory type were settled before the model was asked; what is
+/// left is the same sentence stored under another type.
+pub(crate) fn says_the_same(candidate: &CandidateFact, fact: &Fact) -> bool {
+    is_same_statement(candidate, fact) && !different_canonical_subjects(candidate, fact)
+}
+
+const FORGET: [&str; 4] = ["forget", "delete", "remove", "erase"];
+
+fn words(text: &str) -> Vec<String> {
+    text.replace('\u{2019}', "'")
+        .split(|c: char| !(c.is_alphanumeric() || c == '\''))
+        .map(|word| word.trim_matches('\'').to_lowercase())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// A message of the user that the candidate comes from (any of the request's, if it names none) has a
+/// sentence that begins by asking to forget something: "Please forget my locker code." "Delete",
+/// "remove" and "erase" count only when the sentence is about memories ("remove that memory"), not
+/// about a file or a sofa. English only: in any other language nothing is deleted this way, and the
+/// delete endpoint is the way to do it.
+fn user_asks_to_forget(candidate: &CandidateFact, messages: &[MemoryMessage]) -> bool {
+    const POLITE: [&str; 9] = [
+        "please", "can", "could", "would", "you", "ok", "okay", "now", "just",
+    ];
+    let cited = &candidate.structure.source_message_ids;
+    messages
+        .iter()
+        .filter(|message| message.role == MessageRole::User)
+        .filter(|message| {
+            cited.is_empty()
+                || message
+                    .message_id
+                    .as_ref()
+                    .is_some_and(|id| cited.contains(id))
+        })
+        .flat_map(|message| message.content.split(['.', '!', '?', ';', '\n']))
+        .any(|sentence| {
+            let words = words(sentence);
+            let asks = words.iter().find(|word| !POLITE.contains(&word.as_str()));
+            match asks.map(String::as_str) {
+                Some("forget") => true,
+                Some(verb) if FORGET.contains(&verb) => words
+                    .iter()
+                    .any(|word| ["memory", "memories"].contains(&word.as_str())),
+                _ => false,
+            }
+        })
+}
+
+/// Every word of `text` is the target's or belongs to the request itself ("The user asked to forget
+/// the locker code"), so dropping it with the target loses nothing. "The locker code changed" or
+/// "the user has a new locker" says more.
+fn says_only_the_request(text: &str, target: &str) -> bool {
+    const REQUEST: [&str; 34] = [
+        "forget",
+        "forgotten",
+        "delete",
+        "deleted",
+        "remove",
+        "removed",
+        "erase",
+        "erased",
+        "the",
+        "a",
+        "an",
+        "user",
+        "wants",
+        "wanted",
+        "asks",
+        "asked",
+        "requests",
+        "requested",
+        "to",
+        "be",
+        "should",
+        "about",
+        "of",
+        "that",
+        "this",
+        "their",
+        "his",
+        "her",
+        "my",
+        "memory",
+        "memories",
+        "please",
+        "for",
+        "is",
+    ];
+    let target = words(target);
+    words(text)
+        .iter()
+        .all(|word| REQUEST.contains(&word.as_str()) || target.contains(word))
+}
+
+fn is_part_of(part: &str, whole: &str) -> bool {
+    let (part, whole) = (normalize_content(part), normalize_content(whole));
+    part != whole && whole.contains(&part)
 }
 
 /// Limits what an Update or Delete may change: only a fact that was offered, about the same subject

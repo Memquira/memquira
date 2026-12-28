@@ -880,6 +880,24 @@ async fn ingest(
     fx.engine(llm).add_memory(input).await
 }
 
+/// [`ingest`] of an Update of `target`, which the default lookup is made to offer: it offers a memory
+/// whose text or summary contains the new text, and only an offered memory may be updated.
+async fn ingest_update(
+    fx: &Fx,
+    text: &str,
+    target: Uuid,
+    input: AddMemoryInput,
+) -> MemquiraResult<AddMemoryOutput> {
+    let facts = &fx.raw_facts;
+    let mut fact = facts
+        .get_fact(&input.tenant, target)
+        .await?
+        .expect("target");
+    fact.summary = Some(text.to_string());
+    facts.update_fact(&input.tenant, fact).await?;
+    ingest(fx, updating(text, target), input).await
+}
+
 async fn search(fx: &Fx, index: usize, query: &str, mode: RetrievalMode) -> Vec<(Uuid, String)> {
     fx.plain()
         .search_memory_with_options(
@@ -983,7 +1001,7 @@ async fn case_w2_u() -> String {
 
     // Prerequisite W2: the UPDATE's vector write fails after the row update.
     fx.plan.arm("VectorStore.write_vector", 1);
-    let w2 = ingest(&fx, updating(&new_text, f1.id), request(0, "w2")).await;
+    let w2 = ingest_update(&fx, &new_text, f1.id, request(0, "w2")).await;
     let w2_err = w2.expect_err("W2: 5xx");
     assert_eq!(fx.plan.fired("VectorStore.write_vector"), vec![1], "X1");
     assert!(fx.plan.only_tenant(&tenant(0)), "X2 (log)");
@@ -1004,7 +1022,7 @@ async fn case_w2_u() -> String {
 
     // W2-U: a later different update of F1, no fault.
     fx.plan.reset();
-    let out = ingest(&fx, updating(&newest, f1.id), request(0, "w2u"))
+    let out = ingest_update(&fx, &newest, f1.id, request(0, "w2u"))
         .await
         .expect("W2-U: 200");
     assert_eq!((out.added, out.updated), (0, 1));
@@ -1500,7 +1518,7 @@ async fn r6_each_path_counts_one_failure_and_nothing_else() {
     // fact_update: W2.
     let (_, got) = r6_case(Some(("VectorStore.write_vector", 1)), async |fx: &Fx| {
         let f1 = fx.fact_n(0, 1).await;
-        ingest(fx, updating(&new_text(), f1.id), request(0, "u1"))
+        ingest_update(fx, &new_text(), f1.id, request(0, "u1"))
             .await
             .is_err()
     })
@@ -1630,9 +1648,10 @@ async fn r6_success_and_failures_before_the_first_write_count_nothing() {
         ingest(fx, extracting(&new_text()), request(0, "s1"))
             .await
             .unwrap();
-        ingest(
+        ingest_update(
             fx,
-            updating("Fact 1 now prefers canoeing on quiet rivers", f1.id),
+            "Fact 1 now prefers canoeing on quiet rivers",
+            f1.id,
             request(0, "s2"),
         )
         .await
@@ -1674,11 +1693,9 @@ async fn r6_success_and_failures_before_the_first_write_count_nothing() {
                 "FactStore.insert_fact" => ingest(fx, extracting(&new_text()), request(0, "n1"))
                     .await
                     .is_err(),
-                "FactStore.update_fact" => {
-                    ingest(fx, updating(&new_text(), f1.id), request(0, "n2"))
-                        .await
-                        .is_err()
-                }
+                "FactStore.update_fact" => ingest_update(fx, &new_text(), f1.id, request(0, "n2"))
+                    .await
+                    .is_err(),
                 "FactStore.soft_delete_fact" => fx
                     .plain()
                     .delete_memory(DeleteMemoryInput {

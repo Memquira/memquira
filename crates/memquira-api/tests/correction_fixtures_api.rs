@@ -240,8 +240,7 @@ async fn without_the_value_guard_the_rescheduled_date_is_dropped() {
 }
 
 #[tokio::test]
-async fn the_noop_guard_applies_only_with_the_semantic_v23_matcher() {
-    // The older `semantic` matcher keeps the classifier's NoOp: the fix is scoped to the A3+R1 configuration.
+async fn a_rescheduled_date_is_not_lost_with_the_semantic_matcher_either() {
     let script = rescheduled_appointment();
     let (app, _server) = app_with(true, RelatedFactMatcher::Semantic, script.clone()).await;
     write(
@@ -258,8 +257,8 @@ async fn the_noop_guard_applies_only_with_the_semantic_v23_matcher() {
         "The dentist moved my appointment to March 10.",
     )
     .await;
-    assert_eq!(second["discarded"]["no_op_decision"], 1, "{second}");
-    assert_eq!(second["added"], 0, "{second}");
+    assert_eq!(second["discarded"]["no_op_decision"], 0, "{second}");
+    assert_eq!(second["added"], 1, "{second}");
 }
 
 #[tokio::test]

@@ -141,25 +141,16 @@ pub(crate) async fn timed<T>(
 pub const CLASSIFICATION_SKIPPED_METRIC: &str = "memcore_ingest_classification_skipped_total";
 
 /// Counts one skipped classification call. Never records ids, tenants or content.
-/// A classifier decision the semantic matcher stored as an Add, by reason (bounded: `target_not_offered`,
-/// `different_subject`, `event_is_history`, `distinct_event_times`, `stale_target`, and `noop_new_value`: a NoOp
-/// whose candidate differs from every offered fact only in its event time or expression, with the value guard on
-/// and the `semantic_v23` matcher).
+/// A classifier decision the engine stored as an Add, by reason (bounded: `target_not_offered`,
+/// `different_subject`, `event_is_history`, `distinct_event_times`, `stale_target`).
+/// With every matcher also `invalid_classification` (the answer was unusable), `unsupported_operation` and
+/// `noop_not_redundant` (a NoOp, but no offered fact makes the same statement); with the legacy matcher also
+/// `target_not_offered`, `would_shorten_target` and `delete_not_requested`. See `lifecycle::refuse_unsafe_decision`.
 pub const RELATED_DECISION_DOWNGRADED_METRIC: &str =
     "memcore_ingest_related_decision_downgraded_total";
 
 pub(crate) fn record_related_decision_downgraded(reason: &'static str) {
     metrics::counter!(RELATED_DECISION_DOWNGRADED_METRIC, "reason" => reason).increment(1);
-}
-
-/// A candidate fact rejected because the model's classification was invalid (unparsable JSON, an unrecognized
-/// operation, a bad target or confidence). The write still succeeds and reports it in
-/// `summary.discarded.invalid_classification`; this counter makes such losses visible on dashboards. One fixed
-/// label value, never model text, ids or tenants.
-pub const CANDIDATE_REJECTED_METRIC: &str = "memcore_ingest_candidates_rejected_total";
-
-pub(crate) fn record_candidate_rejected(reason: &'static str) {
-    metrics::counter!(CANDIDATE_REJECTED_METRIC, "reason" => reason).increment(1);
 }
 
 pub(crate) fn record_classification_skipped() {

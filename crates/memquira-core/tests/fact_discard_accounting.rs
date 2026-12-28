@@ -149,7 +149,7 @@ async fn duplicate_content_is_distinguished_from_other_rejections() {
 }
 
 #[tokio::test]
-async fn classifier_no_op_is_distinguished_from_duplicates() {
+async fn a_classifier_no_op_does_not_discard_a_new_fact() {
     let llm = MockLlmProvider::new()
         .with_extraction_candidates(vec![candidate("a genuinely new fact about shipping", 0.9)])
         .with_classification_decision(FactOperationDecision {
@@ -160,10 +160,8 @@ async fn classifier_no_op_is_distinguished_from_duplicates() {
         });
     let output = add(&engine(Arc::new(MockFactStore::new()), llm)).await;
 
-    assert_eq!(output.extracted, 1);
-    assert_eq!(output.stored(), 0);
-    assert_eq!(output.discarded.no_op_decision, 1);
-    assert_eq!(output.discarded.duplicate_content, 0);
+    assert_eq!((output.extracted, output.stored()), (1, 1));
+    assert_eq!(output.discarded.total(), 0);
     assert_reconciles(&output);
 }
 

@@ -98,6 +98,20 @@ impl MemoryEventStore for FailingMemoryEventStore {
     }
 }
 
+/// Makes the default lookup offer `id` for `texts`: it offers a memory whose text or summary contains
+/// the new text and that has its type, and only an offered memory may be updated or deleted.
+async fn offer(
+    facts: &dyn memquira_core::FactStore,
+    tenant: &TenantContext,
+    id: uuid::Uuid,
+    texts: &str,
+) {
+    let mut fact = facts.get_fact(tenant, id).await.unwrap().unwrap();
+    fact.summary = Some(texts.to_string());
+    fact.memory_type = high_importance_candidate("x").memory_type;
+    facts.update_fact(tenant, fact).await.unwrap();
+}
+
 #[tokio::test]
 async fn add_operation_records_add_event() {
     let event_store = Arc::new(MockMemoryEventStore::new());
@@ -166,6 +180,13 @@ async fn update_operation_records_update_event() {
         .expect("initial add should succeed");
 
     let target_id = initial.memories[0].id;
+    offer(
+        fact_store.as_ref(),
+        &tenant,
+        target_id,
+        "User prefers Rust.",
+    )
+    .await;
     let engine = engine_with_audit(
         fact_store,
         Arc::new(MockVectorStore::new()),
@@ -241,12 +262,21 @@ async fn delete_operation_records_delete_event() {
         .expect("initial add should succeed");
 
     let target_id = initial.memories[0].id;
+    offer(
+        fact_store.as_ref(),
+        &tenant,
+        target_id,
+        "the user asked to forget this memory",
+    )
+    .await;
     let engine = engine_with_audit(
         fact_store,
         Arc::new(MockVectorStore::new()),
         event_store.clone(),
         MockLlmProvider::new()
-            .with_extraction_candidates(vec![high_importance_candidate("remove this memory")])
+            .with_extraction_candidates(vec![high_importance_candidate(
+                "the user asked to forget this memory",
+            )])
             .with_classification_decision(FactOperationDecision {
                 operation: FactOperation::Delete,
                 target_fact_id: Some(target_id),
@@ -260,7 +290,7 @@ async fn delete_operation_records_delete_event() {
             tenant: tenant.clone(),
             messages: vec![MemoryMessage {
                 role: MessageRole::User,
-                content: "remove this memory".to_string(),
+                content: "Please forget this memory.".to_string(),
                 ..Default::default()
             }],
             metadata: json!({}),
@@ -293,38 +323,40 @@ async fn noop_operation_records_noop_event() {
         Arc::new(MockVectorStore::new()),
         event_store.clone(),
         MockLlmProvider::new()
-            .with_extraction_candidates(vec![high_importance_candidate("skip this memory")])
-            .with_classification_decision(FactOperationDecision {
-                operation: FactOperation::NoOp,
-                target_fact_id: None,
-                reason: Some("duplicate".to_string()),
-                confidence: 0.9,
-            }),
+            .with_extraction_candidates(vec![high_importance_candidate("skip this memory")]),
     );
 
     let tenant = tenant("org_a", "user_a");
-    engine
-        .add_memory(AddMemoryInput {
-            tenant: tenant.clone(),
-            messages: vec![MemoryMessage {
-                role: MessageRole::User,
-                content: "skip this memory".to_string(),
-                ..Default::default()
-            }],
-            metadata: json!({}),
-            session: Default::default(),
-        })
-        .await
-        .expect("noop should succeed");
+    for _ in 0..2 {
+        engine
+            .add_memory(AddMemoryInput {
+                tenant: tenant.clone(),
+                messages: vec![MemoryMessage {
+                    role: MessageRole::User,
+                    content: "skip this memory".to_string(),
+                    ..Default::default()
+                }],
+                metadata: json!({}),
+                session: Default::default(),
+            })
+            .await
+            .expect("noop should succeed");
+    }
 
     let events = event_store
         .list_events(MemoryEventQuery::new(tenant, 10))
         .await
         .expect("list events should succeed");
 
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].operation, MemoryEventOperation::NoOp);
-    assert_eq!(events[0].metadata["reason"], "duplicate");
+    let noops: Vec<_> = events
+        .iter()
+        .filter(|event| event.operation == MemoryEventOperation::NoOp)
+        .collect();
+    assert_eq!((events.len(), noops.len()), (2, 1));
+    assert_eq!(
+        noops[0].metadata["reason"],
+        "exact normalized content match"
+    );
 }
 
 #[tokio::test]

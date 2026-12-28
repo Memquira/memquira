@@ -369,9 +369,11 @@ async fn related_facts_keep_the_classifier_for_update_delete_noop_and_add() {
         ]
     };
     for (name, decide, expected) in [
-        ("update", update_first as Decide, (0, 1, 0)),
-        ("delete", delete_first as Decide, (0, 0, 1)),
-        ("noop", noop_with_related as Decide, (0, 0, 0)),
+        // An Update would cut the date off the first fact: both are kept.
+        ("update", update_first as Decide, (1, 0, 0)),
+        // Nobody asked to forget anything, and the first fact says more than the second.
+        ("delete", delete_first as Decide, (1, 0, 0)),
+        ("noop", noop_with_related as Decide, (1, 0, 0)),
         ("add", add_decision as Decide, (1, 0, 0)),
     ] {
         let off = World::new(false, script(), decide);

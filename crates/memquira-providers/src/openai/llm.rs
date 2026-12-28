@@ -19,6 +19,12 @@ use super::types::{
 
 const CLASSIFICATION_INSTRUCTIONS: &str = r#"You classify how a candidate memory fact should be stored relative to existing facts.
 Return valid JSON only matching the schema.
+operation is exactly one of these words:
+- Add: the candidate says something that no existing fact says. This includes doubts, guesses, plans, wishes, cancellations and qualifications.
+- Update: the candidate states that one existing fact is no longer true or was wrong, and what is true instead.
+- Delete: the person explicitly asks to forget an existing fact.
+- NoOp: an existing fact already says the same, with no meaningful difference.
+target_fact_id is the id of one existing fact for Update and Delete, and null for Add and NoOp.
 Prefer Add when there is no clear conflict."#;
 
 /// candidate classification instructions (`MEMQUIRA_CLASSIFICATION_PROMPT=operations_v1`):
