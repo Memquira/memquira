@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file. The project fol
 
 ## [Unreleased]
 
-## [0.5.1] - release date pending
+## [0.5.1] - 2026-12-28
 
 ### Fixed
 
